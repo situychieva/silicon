@@ -5,6 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../app/theme.dart';
 import '../domain/packing_view.dart';
 
+export '../../../app/brand_logo.dart'
+    show PackLogo, PackLogoBadge, PackLogoMark;
+
 /// The packing design is drawn for an iPhone in landscape (852 × 393 pt).
 /// Sizes on the packing screen are multiplied by this factor so the layout
 /// keeps its proportions on smaller phones, iPads and the simulator.
@@ -243,44 +246,6 @@ class FitText extends StatelessWidget {
   }
 }
 
-/// Box-and-check mark followed by "PackCheck".
-class PackLogo extends StatelessWidget {
-  const PackLogo({
-    super.key,
-    required this.scale,
-    this.textColor = PackColors.ink,
-    this.markColor = PackColors.brand,
-  });
-
-  final double scale;
-  final Color textColor;
-  final Color markColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = scale;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        CustomPaint(
-          size: Size.square(30 * s),
-          painter: _LogoMarkPainter(markColor),
-        ),
-        SizedBox(width: 10 * s),
-        Text(
-          'PackCheck',
-          style: TextStyle(
-            fontSize: 25 * s,
-            fontWeight: FontWeight.w700,
-            letterSpacing: -0.5,
-            color: textColor,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
 /// The product's packaging photo, or a category icon when there is none
 /// (off-catalog items and the fake demo).
 class ProductArt extends StatelessWidget {
@@ -320,52 +285,6 @@ class ProductArt extends StatelessWidget {
             ),
     );
   }
-}
-
-/// Box outline with a check mark at its corner.
-class _LogoMarkPainter extends CustomPainter {
-  const _LogoMarkPainter(this.color);
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = size.width * 0.09
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-    void polyline(List<(double, double)> points) {
-      final (x0, y0) = points.first;
-      final path = Path()..moveTo(x0 * size.width, y0 * size.height);
-      for (final (x, y) in points.skip(1)) {
-        path.lineTo(x * size.width, y * size.height);
-      }
-      canvas.drawPath(path, paint);
-    }
-
-    // Outline, open at the bottom right for the check.
-    polyline([
-      (0.88, 0.52),
-      (0.88, 0.28),
-      (0.5, 0.08),
-      (0.12, 0.28),
-      (0.12, 0.72),
-      (0.5, 0.92),
-    ]);
-    // Inner edges.
-    polyline([(0.12, 0.28), (0.5, 0.48), (0.88, 0.28)]);
-    polyline([(0.5, 0.48), (0.5, 0.92)]);
-    // Tape across the lid.
-    polyline([(0.31, 0.18), (0.69, 0.38)]);
-    // Check.
-    polyline([(0.62, 0.8), (0.73, 0.9), (0.95, 0.64)]);
-  }
-
-  @override
-  bool shouldRepaint(_LogoMarkPainter oldDelegate) =>
-      oldDelegate.color != color;
 }
 
 IconData iconForCategory(String? category) {

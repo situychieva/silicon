@@ -23,6 +23,22 @@ void main() {
         .setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
+  testWidgets('starts on the animated splash screen before home', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ProviderScope(child: PackCheckApp()));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.byKey(const Key('splash-screen')), findsOneWidget);
+    expect(find.byKey(const Key('open-packing')), findsNothing);
+
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('splash-screen')), findsNothing);
+    expect(find.byKey(const Key('open-packing')), findsOneWidget);
+    expect(orientationCalls.last, ['DeviceOrientation.portraitUp']);
+  });
+
   testWidgets('boots in portrait merchant mode with fake API by default', (
     tester,
   ) async {
