@@ -1,6 +1,6 @@
-# PackCheck — Mobile plan (Flutter, iPhone)
+# PackCheck — Mobile plan (Flutter)
 
-Mobile (Developer 1) owns this plan. Follow the [team schedule](../README.md#3-schedule) and [receipt workflow](../README.md#7-order-source).
+Mobile (Developer 1) owns this plan. The [24-hour schedule](../README.md#3-schedule) and [receipt workflow](../README.md#7-order-source) target iPhone. The [local matching trial](#7-on-device-catalog-matching) covers iOS and Android after the demo.
 
 ## 0. Working rules
 
@@ -8,7 +8,7 @@ Mobile (Developer 1) owns this plan. Follow the [team schedule](../README.md#3-s
 - Branch: `mobile/<nn>-<feature>` (for example `mobile/03-menu-upload`). PR title prefix: `[mobile]`.
 - Every PR must leave `main` runnable on the iPhone: `flutter analyze` clean, `flutter test` green.
 - **Mock first.** Every feature ships with a fake repository so it can be demoed before the backend endpoint exists. Switching to the real API is a one-line config change, not a rewrite.
-- Mobile never calls OpenAI. All AI goes through the backend.
+- Only the backend calls OpenAI. The on-device experiment runs locally and leaves the live WebSocket stream unchanged.
 - **The backend owns the order state.** The packing screen renders server snapshots and does not count items itself.
 
 ## 1. Monorepo layout (proposal, agree with backend in PR #0)
@@ -104,12 +104,13 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | 4 | **Menu image batch** | Gallery multi-select + camera, thumbnail grid, remove, retake, add more, mixed sources | — | 11–15h |
 | 5 | **Upload + progress** | Multipart upload, poll until review, upload again on failure | `/menu-imports`, `GET` | 11–15h |
 | 6 | **Catalog review** | Grouped by category, inline edit of name and price, remove, add, "needs attention" filter, conflicting-price flag, photo placeholder, single-action confirm with idempotency key | `/confirm`, `/products` | 11–15h |
-| 7 | **Inventory + packaging photos** | Inventory list, product edit, menu vs package photo side by side, take or replace photo | `PATCH /products`, `/products/{id}/images` | 11–15h |
+| 7 | **Inventory + packaging photos** | Inventory list, product edit, menu vs package photo side by side. Capture or replace one [clear packaging photo](../README.md#packaging-photos) per variant. | `PATCH /products`, `/products/{id}/images` | 11–15h |
 | 13 | **End-to-end integration** | Switch all features to live, fix contract drift, run the spec's demo script on device | all | 15–18h |
 | 14 | *(P1)* Order history | `/orders` list + detail | `/orders` | after freeze only if green |
 | 15 | **Demo polish** | Fake-mode demo script, recorded-footage mode, AirPlay check (iOS screen mirroring; nothing to build), copy and typography | — | 18–21h |
+| 16 | **[On-device catalog matching](#7-on-device-catalog-matching)** | Build the reference index and compare local predictions with labeled clips on iOS and Android. | Existing catalog and frame stream | After demo |
 
-**Feature freeze at hour 18.** After that, only bug fixes and demo PRs.
+**Feature freeze at hour 18.** Until the demo ends, only bug fixes and demo PRs.
 
 ## 5. Risks and decisions
 
@@ -141,3 +142,25 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 - [ ] Progress shows real backend counts, and a failed upload can be repeated
 - [ ] Review: edit, remove, add, save in one action. A retried save creates no duplicates
 - [ ] Full demo script runs on device and through AirPlay (hour 18 milestone)
+
+## 7. On-device catalog matching
+
+Item 16 tests whether MobileCLIP-S0 can narrow the [full catalog](../README.md#on-device-catalog-matching) to three candidates while the packer works. Start with recorded frames, then run beside the live stream with local results visible only in the test log. Keep the current REST and WebSocket contracts.
+
+### Build the index during onboarding
+
+1. **Mobile** uses the same encoder weights and preprocessing on both platforms. Check that the same packaging photos give the same product rankings on iPhone and Android before testing live capture.
+2. For each approved packaging photo from item 7, encode the original view and the [20 deterministic variations](benchmarks/packaging-2026-12-19.md#reference-views) in the background. Keep each normalized 512-value vector with its product ID. Discard the temporary images. At 100 products with one photo each, the vectors alone take about 4.1 MiB (`100 × 21 × 512 × 4` bytes).
+3. Separate indexes by merchant, encoder and preprocessing version. Replace a product's vectors when its packaging photo changes and remove deleted products. Skip missing or stale references. A failed rebuild must leave packing and the server fallback available.
+
+### Compare against the live path
+
+- **Mobile** crops each item in hand and runs one encoding per crop at the planned two analyzed frames per second. Score each product by its highest cosine similarity across views. Log the top three distinct product IDs, scores and lead over second place against the frame sequence number. Never filter by the order.
+- **AI** labels the [packing clips](../README.md#the-clip-set) independently of Terra. Compare the original photo, four zoom variations and all 20 variations on identical pickups. Separately test whether reading visible label text resolves close variants. Keep unseen products, empty hands, covered sizes and withdrawals in the evaluation.
+- **Backend** continues to make all packing decisions. Preserve the [two-frame checks and manual fallback](../README.md#off-catalog-items-p0) for unknowns. A local shortlist cannot establish that a pickup crossed the bag opening.
+
+### Before using predictions in live decisions
+
+- [ ] On each device, report index build time, storage, sustained frame rate, median and p95 time from capture to shortlist, dropped frames, battery use and thermal behavior over a 30-minute run.
+- [ ] Set similarity and lead cutoffs on separate calibration clips. On unseen wearable clips, report top-1 and top-3 accuracy for known items, false matches for unknowns, correct accepts and manual checks. Count by pickup so repeated views of one item cannot inflate accuracy.
+- [ ] Replay any proposed change to counting inputs against all eleven P0 clips. Require zero false automatic matches, zero incorrect verifications and spoken alerts within the [team targets](../README.md#targets). Keep Terra and packer confirmation in place if these checks fail. Agree any new message shape before connecting local predictions to backend decisions.
