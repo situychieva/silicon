@@ -77,6 +77,10 @@ For P0, load products and their packaging photos from a seed file. Adding a prod
 6. Order history (item 14).
 7. After packer confirmation, suggest the receipt name, variant and a packaging frame for merchant review. Only merchant approval adds a product to the catalog.
 
+### After the demo
+
+Test [on-device catalog matching](#on-device-catalog-matching) on iOS and Android using the packaging photos from [mobile item 7](docs/mobile-plan.md#4-pr-sequence). Keep the 24-hour demo on the existing iPhone and Terra path.
+
 ### Cut or shrunk
 
 | In version 1 | Now |
@@ -273,6 +277,27 @@ In the first two hours, also run version 1's approach on the same clips: 16 fram
 
 For the second pass, compare Terra with [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) in replay using the same frame pairs, prompt, image detail and reasoning effort. Record correct automatic matches, false matches, manual checks, time to feedback and cost per order. Exclude any model with a false match or an alert taking five seconds or longer. Choose the qualifying model with more correct matches, keeping Terra on a tie. Run only the selected model for each live second pass. If neither qualifies, require manual checks for off-catalog items.
 
+### On-device catalog matching
+
+**Start with one clear photo of the actual package per product variant.** During onboarding, generate 20 additional views of each photo by changing rotation, framing, zoom, perspective, lighting and blur. Use MobileCLIP-S0 to encode each view, including the original, as a vector of numbers (an embedding). Store the 21 embeddings on the phone.
+
+During packing, encode each held item once per analyzed frame. Search the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. Rank each product by its closest view and keep the top three distinct products. In the [post-demo trial](docs/mobile-plan.md#7-on-device-catalog-matching), run this alongside Terra. Local predictions cannot tick a line, clear an alert or verify an order.
+
+#### Catalog augmentation benchmark
+
+On 19 December 2026 we tested 781 held-out grocery photos across 31 products on an Apple M5 Pro Mac. Each row compares the same source photos before and after adding 20 views per photo. **Top 1** means the first choice was correct. **Top 3** means the correct product appeared anywhere in the shortlist.
+
+| Source photos per product | Top 1, original → augmented | Top 3, original → augmented |
+|---|---:|---:|
+| 1 in-store photo | 64.5% → 72.5% | 92.3% → 96.3% |
+| 3 in-store photos | 69.3% → 77.0% | 95.8% → 97.8% |
+| 5 in-store photos | 78.1% → 81.4% | 95.9% → 97.4% |
+| 1 clean catalog photo | 86.0% → 91.2% | 97.3% → 99.4% |
+
+With five in-store photos, shortlist misses fell from 32 to 20. Before augmentation, one clean catalog photo outperformed five in-store photos. With all 20 variations of that clean photo, the right product appeared in 776 of 781 shortlists, but only 712 first choices were correct. Nine of the 16 recovered misses were Oatly oat milk.
+
+Every test item had a catalog entry. When we restricted the catalog to six products, the matcher falsely accepted 22 of 612 unfamiliar items with the same 20 variations. These are still-image results. Phone speed, wearable recognition and order verification remain untested. See the [model comparison, test methods and results](docs/benchmarks/packaging-2026-12-19.md).
+
 ---
 
 ## 7. Order source
@@ -317,6 +342,8 @@ Target for a small menu: from the first screenshot to a saved catalog in under t
 ### Packaging photos
 
 Menu photos do not identify packaged food. A plated cheeseburger looks nothing like a wrapped one. Collect one packaging photo per unbranded catalog item and flag any missing photos for review. A clearly labeled bottle can also be checked without a reference via the off-catalog flow. An unmarked wrapper requires a packer check.
+
+For [local matching](#on-device-catalog-matching), photograph each variant against a plain background with the name, size and flavor visible. Retake a photo if glare or fingers hide the distinguishing mark. Keep the original for the catalog. The extra views stay on the device and never enter the Terra prompt.
 
 In the demo the presenter photographs one item live. The rest are done beforehand.
 
