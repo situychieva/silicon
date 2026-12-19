@@ -1,6 +1,6 @@
 # PackCheck — Mobile plan (Flutter, iPhone)
 
-Owner: Mobile (Developer 1). Source spec: `PackCheck-Hackathon-Plan.md`.
+Mobile (Developer 1) owns this plan. Follow the [team schedule](../README.md#3-schedule) and [receipt workflow](../README.md#7-order-source).
 
 ## 0. Working rules
 
@@ -36,9 +36,9 @@ Path-filtered CI keeps mobile PRs from waiting on backend tests, and the reverse
 |---|---|
 | State | Riverpod (`flutter_riverpod`, no codegen to save build time) |
 | Navigation | `go_router`, with orientation set per route |
-| HTTP | Dio, multipart for menu images |
+| HTTP | Dio, multipart for receipt photos and menu images |
 | Live | `web_socket_channel` |
-| Capture | `image_picker` (gallery multi-select + camera), `camera` (continuous stream) |
+| Capture | `image_picker` for menu images, `camera` for receipt stills and packing frames |
 | Feedback | `flutter_tts`, `HapticFeedback`, `audioplayers` for beeps |
 | Screen | `wakelock_plus` in packing mode |
 | Local | `shared_preferences` for `merchant_id` and API base URL (no auth in the MVP) |
@@ -56,7 +56,7 @@ apps/mobile/lib/
     ├── onboarding/      # restaurant name
     ├── menu_import/     # picker batch, upload, progress polling
     ├── catalog/         # review, inventory, product edit, packaging photos
-    ├── packing/         # camera, frame streaming, checklist, alerts, verification
+    ├── packing/         # receipt scan, manual fallback, streaming, checklist, alerts, verification
     └── orders/          # history (P1)
 ```
 
@@ -66,32 +66,39 @@ Each feature has `data/` (a repository interface with `Fake…` and `Http…` im
 
 The drafts live in [`contracts/api.md`](../contracts/api.md) and [`contracts/ws-packing.md`](../contracts/ws-packing.md). Sign them off with backend by hour 2.
 
-What mobile relies on most:
+### P0 packing session
+
+1. Create a session with `POST /sessions` or recover it with `GET /sessions/{id}`. Connect its WebSocket. With `order: null` and `SEARCHING`, show "Place receipt beside bag". Watch the preview locally. When a receipt settles in the capture area, take one full-resolution JPEG automatically and upload it as `file` to `POST /sessions/{id}/receipt`.
+2. Pause capture during upload and `READING`. After `MATCHED`, wait for the first `PACKING` state. Start the stream, show the checklist and say "Order 1042. Three items. Start packing." Use the order number and total expected quantity from that snapshot. Announce each order ID only once.
+3. On `FAILED`, keep packing paused. For `UNREADABLE` or `UNMATCHED`, ask the packer to reposition the receipt and offer manual entry of the full order via `POST /sessions/{id}/orders`. For `DUPLICATE`, wait for a different receipt. On a conflict or interrupted upload, recover the session before attempting another start.
+4. On `VERIFIED`, stop streaming and show success. When the backend clears the order and returns to `SEARCHING`, wait for the previous receipt to leave view before scanning again.
+
+The WebSocket `state` is a full snapshot. Render it on every change and reconnect. Resume an active order without scanning again. Use `event` and `alert` for sound, voice and haptics.
+
+### P1 menu import
 
 - `POST /menu-imports` returns at once, and `GET /menu-imports/{id}` reports **real** progress counts.
 - `POST /menu-imports/{id}/confirm` takes an `Idempotency-Key`, so a retried save creates no duplicates.
-- The WebSocket `state` message is a **full snapshot**, so the UI only renders it and has nothing to reconcile. `event` and `alert` messages trigger feedback (sound, voice, haptics).
-- Reconnecting to the same session gets the current `state` right away.
 
 ## 4. PR sequence
 
-Hours follow the spec's schedule. "Backend dep" lists what we need merged on their side before the PR can switch from fake to live.
+Build in the order shown. Item numbers stay stable for links from the team plan. Use the seeded catalog for P0 and start menu import after the hands-free demo passes.
 
 | # | PR | Scope | Backend dep | Target |
 |---|---|---|---|---|
 | 0 | **Monorepo skeleton** | Root README, `.gitignore`, `apps/`, `contracts/` with the drafts above, path-filtered CI | none (coordinate) | 0–1h |
 | 1 | **Flutter scaffold** | `flutter create apps/mobile` (iOS only), bundle ID and signing, Riverpod, go_router, theme, env config, Dio client, `Info.plist` camera and photo permissions, runs on the iPhone | — | 0–2h |
-| 2 | **Frame-capture spike** | Camera stream → 4 fps throttle → downscale to about 960 px → JPEG in an isolate. Measure ms per frame on the device. If too slow, use a small Swift channel (`CIImage` → `jpegData`) instead. Throwaway debug screen. | — | 0–2h, in parallel with #1 |
-| 3 | **Restaurant setup** | Welcome screen, name field, `POST /merchants`, persist `merchant_id`, route to import or inventory | `/merchants` | 2–3h |
-| 4 | **Menu image batch** | Gallery multi-select + camera, thumbnail grid, remove, retake, add more, mixed sources | — | 2–4h |
-| 5 | **Upload + progress** | Multipart upload with progress, poll the import, live counters, `RetryRequired` state + retry | `/menu-imports`, `GET` | 3–4h |
-| 6 | **Catalog review** | Grouped by category, inline edit of name and price, remove, add, "needs attention" filter, conflicting-price flag, photo placeholder, single-action confirm with idempotency key | `/confirm`, `/products` | 4–6h |
-| 7 | **Inventory + packaging photos** | Inventory list, product edit, menu vs package photo side by side, take or replace photo | `PATCH /products`, `/products/{id}/images` | 5–6h |
-| 8 | **Packing shell** | Landscape lock, wakelock, live preview, `POST /sessions`, recover with `GET /sessions/{id}` | `/sessions` | 6–7h |
-| 9 | **Frame streaming** | `FrameSource` interface (camera, or bundled recorded frames for the demo fallback), WebSocket send, reconnect with backoff, connection indicator, stop streaming on background | WS endpoint | 7–9h |
-| 10 | **Live checklist** | Header (order number, progress bar, n/N), adaptive remaining list: grouped counters, completed rows removed, overflow "+N", large photos when 1–2 product types remain, optional full receipt view, no scrolling | WS `state` | 9–12h |
-| 11 | **Alerts + feedback** | Wrong-product screen (photo → photo), extra, missing, uncertain, and `FeedbackService` implementing the spec's feedback table (color, TTS, haptic, beep), with debounce so alerts don't stack | WS `event` and `alert` | 12–15h |
-| 12 | **Verification loop** | Finish → `POST /verify`, blocked-with-reason screen, manual resolve via `/correct`, green verified screen, auto-reset for the next receipt | `/verify`, `/correct` | 13–15h |
+| 2 | **Camera spike** | Test automatic full-resolution capture from the mount, then switch to 4 fps JPEGs at about 960 px. Measure encoding time in an isolate and use a Swift channel if too slow. | — | 0–2h, in parallel with #1 |
+| 8 | **Packing shell and receipt** | Landscape, wakelock, preview, session recovery, automatic capture and upload. Add rescan and manual fallback after the first live match. | `/sessions`, `/sessions/{id}/receipt`, `/sessions/{id}/orders`, WS `receipt` | 2–5h, fallback 5–11h |
+| 9 | **Frame streaming** | `FrameSource` for camera or recorded frames, WebSocket send during active orders, reconnect with backoff, connection indicator, stop in background | WS endpoint | 2–5h |
+| 10 | **Live checklist** | Spoken start, order number, progress bar, n/N, unfinished lines in receipt order, grouped counters, "+N more", no scrolling | WS `state` | 2–5h |
+| 11 | **Alerts + feedback** | Wrong-product screen (photo → photo), extra, missing, uncertain, and `FeedbackService` implementing the spec's feedback table (color, TTS, haptic, beep), with debounce so alerts don't stack | WS `event` and `alert` | 5–11h |
+| 12 | **Verification loop** | Automatic verification, green success screen and reset for the next receipt. Keep Finish and manual resolution for missed recognitions. | WS `state`, `/verify`, `/correct` | 5–11h |
+| 3 | **Restaurant setup** | Welcome screen, name field, `POST /merchants`, persist `merchant_id`, route to import or inventory | `/merchants` | 11–15h |
+| 4 | **Menu image batch** | Gallery multi-select + camera, thumbnail grid, remove, retake, add more, mixed sources | — | 11–15h |
+| 5 | **Upload + progress** | Multipart upload, poll until review, upload again on failure | `/menu-imports`, `GET` | 11–15h |
+| 6 | **Catalog review** | Grouped by category, inline edit of name and price, remove, add, "needs attention" filter, conflicting-price flag, photo placeholder, single-action confirm with idempotency key | `/confirm`, `/products` | 11–15h |
+| 7 | **Inventory + packaging photos** | Inventory list, product edit, menu vs package photo side by side, take or replace photo | `PATCH /products`, `/products/{id}/images` | 11–15h |
 | 13 | **End-to-end integration** | Switch all features to live, fix contract drift, run the spec's demo script on device | all | 15–18h |
 | 14 | *(P1)* Order history | `/orders` list + detail | `/orders` | after freeze only if green |
 | 15 | **Demo polish** | Fake-mode demo script, recorded-footage mode, AirPlay check (iOS screen mirroring; nothing to build), copy and typography | — | 18–21h |
@@ -103,22 +110,26 @@ Hours follow the spec's schedule. "Backend dep" lists what we need merged on the
 | Risk | Mitigation |
 |---|---|
 | Converting camera frames to JPEG in Dart is too slow at 4 fps | PR #2 spike measures it on the device in hour 0–2. Fallback: native Swift encoder through a method channel |
-| Backend not ready when the UI is | Fake repositories in every PR. Fake WS replays a scripted demo order (the spec's 5-item scenario) |
+| Backend not ready when the UI is | Fake WS replays receipt progress, the three-item order, verification and reset. Also simulate failed reads and duplicates. |
 | Wi-Fi at the venue | `API_BASE_URL` is configurable at runtime from a hidden debug screen. Option to hotspot from the Mac |
 | Live recognition is unreliable | `FrameSource` can replay pre-extracted JPEG frames from recorded wearable footage through the same pipeline |
 | Mixed orientations | Portrait for merchant routes, landscape-locked for packing routes, set in the router |
 | Uzbek TTS voice is missing on iOS | Spoken alerts in English (or Russian). Product names come from the catalog as-is |
 | iOS signing | Free personal team works for 7 days. Confirm the bundle ID and team before PR #1 |
 
-## 6. Mobile acceptance checklist (from spec §13)
+## 6. Mobile acceptance checklist
 
-- [ ] Restaurant onboarded on device (hour 6 milestone)
-- [ ] Multiple screenshots + camera photos in one batch, remove and retake work
-- [ ] Progress shows real backend counts, and a failed image can be retried
-- [ ] Review: edit, remove, add, save in one action. A retried save creates no duplicates
-- [ ] Packing: checklist updates hands-free from WS state
-- [ ] Wrong product → red screen + spoken warning + strong haptic within 5 s of the event (hour 15 milestone)
+- [ ] Placing receipt #1042 starts the three-item checklist and spoken prompt without a tap. No packing frames are sent before the order arrives.
+- [ ] An incomplete or ambiguous receipt starts no order. Repositioning and manual fallback both work.
+- [ ] Repeated scans and reconnects never restart the order or repeat the spoken prompt.
+- [ ] The checklist updates hands-free from WS state.
+- [ ] Wrong product → red screen + spoken warning + strong haptic within 5 s of the event
 - [ ] Missing product blocks verification
+- [ ] After verification, leaving the old receipt in view starts nothing. A new receipt starts the next order in the same session.
 - [ ] Large order fits without scrolling
 - [ ] Camera or network interruption shows status and recovers the session
+- [ ] Restaurant onboarded on device with a receipt matched against the saved catalog (P1)
+- [ ] Multiple screenshots + camera photos in one batch, remove and retake work
+- [ ] Progress shows real backend counts, and a failed upload can be repeated
+- [ ] Review: edit, remove, add, save in one action. A retried save creates no duplicates
 - [ ] Full demo script runs on device and through AirPlay (hour 18 milestone)
