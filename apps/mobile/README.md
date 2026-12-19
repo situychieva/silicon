@@ -34,11 +34,20 @@ Run `flutter test integration_test/manual_order_test.dart -d <simulator>` for th
 
 `live` binds the direct OpenAI client. Enter the [temporary key](../../README.md#private-demo-key) at runtime: Home → **Vision key**. Stop mirroring and recording first.
 
-- The field is masked and cleared on submit. The key stays in memory only and is gone after relaunch.
+- The field is masked and cleared on submit. The key is saved in the iOS Keychain (`flutter_secure_storage`, this device only, readable only while unlocked, no iCloud sync) and loaded before the first screen, so you enter it once.
+- **Clear key** deletes it. Keychain items survive deleting the app on iOS, so clear it before handing the phone on.
 - It is sent only to `https://api.openai.com/v1/responses`. `API_BASE_URL` is ignored and redirects are never followed.
-- Errors carry only a category and HTTP status. A 401/403 drops the key and asks for re-entry; a rate limit or timeout keeps it.
+- Errors carry only a category and HTTP status. A 401/403 deletes the saved key and asks for re-entry; a rate limit or timeout keeps it.
 
-Never put a key in source, `--dart-define`, assets or saved settings. The public beta will use a proxy.
+**Built-in key (private demo phone only).** To skip typing, put the key in `apps/mobile/dart_defines.local.json` (git-ignored via `*.local.json`):
+
+```json
+{ "API_MODE": "live", "OPENAI_API_KEY": "sk-..." }
+```
+
+Then build with `flutter run --profile --dart-define-from-file=dart_defines.local.json -d <iphone>`. The key screen says **Key built into this app**, and the built-in key wins over a saved one. **Clear key** only lasts until relaunch; rebuild without the file to remove it. Anyone with the installed app can extract a built-in key, so never share such a build and revoke the key after the demo.
+
+Never put a key in source, assets, SQLite or preferences. The public beta will use a proxy.
 
 ## First run on a physical iPhone
 
@@ -71,7 +80,7 @@ lib/
     │   ├── application/ # session controller and speech
     │   ├── data/   # capture, SQLite and offline preview
     │   └── ui/     # scan, checklist, alert, final check and verified screens
-    ├── vision/     # VisionClient: scripted fake, direct OpenAI client, memory-only key, key screen
+    ├── vision/     # VisionClient: scripted fake, direct OpenAI client, Keychain-saved key, key screen
     └── local_matching/  # on-device MobileCLIP-S0 trial (plan item 16), test only
         ├── domain/      # CatalogIndex (vectors + top-3 search), run stats
         ├── data/        # preprocessing, 21 reference views, ONNX encoder, model download, files, JSONL log

@@ -498,9 +498,9 @@ The [REST](contracts/api.md) and [WebSocket](contracts/ws-packing.md) drafts des
 [OpenAI advises against using API keys in mobile apps](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety). A key in a running app can still be extracted. Limit this exception to the developer's own demo phone and replace the direct client before distributing any build.
 
 1. **Before rehearsal**, create a temporary key for a dedicated demo project. Limit its permissions and lifetime, set a spend limit with hard enforcement where available and monitor usage. Alerts alone do not stop requests.
-2. **Before mirroring or recording**, enter the key into a masked developer settings field. Keep it in memory only. Exclude it from source, build flags, assets, SQLite, logs and crash reports.
-3. **After an app restart**, restore the order locally and re-enter the key privately before resuming live calls. Manual checks and the scripted preview need no key.
-4. **After the demo**, clear the key from the app and revoke it in OpenAI.
+2. **Before mirroring or recording**, enter the key into a masked developer settings field. The app saves it in the phone's Keychain (this device only, unlocked only, no iCloud sync) so it survives restarts. Exclude it from source, build flags, assets, SQLite, logs and crash reports.
+3. **After an app restart**, restore the order locally. The saved key is loaded before the first screen, so live calls resume without re-entry. Manual checks and the scripted preview need no key.
+4. **After the demo**, use **Clear key** in the app and revoke the key in OpenAI. Keychain items survive deleting the app on iOS, so clear the key before handing the phone on.
 
 ---
 
@@ -544,7 +544,7 @@ Replay recorded JPEGs through the same vision client and Dart engine used by the
 
 Unit-test the counting rules with scripted answers and no API calls. Include timeout followed by a late match, repeated manual confirmation, Finish while waiting and a reply from a previous order. No case may double-count, skip a unit or verify with a pending check.
 
-Test all four operations with mocked OpenAI responses. Verify that missing or rejected credentials stop live calls without exposing the key. Interrupt connectivity mid-pickup and relaunch the app. Check that counts survive and the key does not. Re-enter it privately, require a check for the gap and ignore stale responses. Rehearse once on cellular with the laptop off.
+Test all four operations with mocked OpenAI responses. Verify that missing or rejected credentials stop live calls without exposing the key. Interrupt connectivity mid-pickup and relaunch the app. Check that counts and the saved key survive. Require a check for the gap and ignore stale responses. Rehearse once on cellular with the laptop off.
 
 ### Targets
 
