@@ -22,7 +22,7 @@ For the [private v0 demo](../README.md#3-schedule), one iPhone runs the packing 
 
 | Concern | v0 plan |
 |---|---|
-| Navigation | `go_router` with portrait merchant routes and landscape packing routes |
+| Navigation | `go_router` with portrait merchant routes and packing routes that turn to landscape or portrait |
 | Capture | `image_picker` for menus and packaging, `camera` for receipt stills and packing frames, `wakelock_plus` while packing |
 | Vision | Riverpod provides a [`VisionClient`](../README.md#vision-client). The live implementation reads receipts on device and uses a dedicated Dio client for OpenAI frame, label and menu requests. Scripted tests inject a fake. |
 | Local data | Start with an empty SQLite catalog. Save products locally and keep packaging photos in app storage. |

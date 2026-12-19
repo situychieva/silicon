@@ -48,13 +48,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: Routes.replay,
         builder: (_, _) =>
-            const OrientationLock.landscape(child: LiveScreen(replay: true)),
+            const OrientationLock.packing(child: LiveScreen(replay: true)),
       ),
-      // Packing mode: landscape, phone worn on the chest mount.
+      // Packing mode: landscape on the chest mount, or portrait.
       GoRoute(
         path: Routes.packing,
         builder: (context, state) =>
-            const OrientationLock.landscape(child: LiveScreen()),
+            const OrientationLock.packing(child: LiveScreen()),
       ),
     ],
   );

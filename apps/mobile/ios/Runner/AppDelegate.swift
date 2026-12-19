@@ -55,14 +55,15 @@ import Vision
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ScreenOrientation")
     else { return }
     // Packing locks camera capture to the side the screen is shown in.
-    // Flutter does not expose which landscape side that is.
+    // Flutter does not expose which side that is.
     let channel = FlutterMethodChannel(
       name: "packcheck/screen_orientation", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { call, result in
       guard call.method == "get" else { return result(FlutterMethodNotImplemented) }
-      let scene = UIApplication.shared.connectedScenes
-        .compactMap { $0 as? UIWindowScene }
-        .first { $0.activationState == .foregroundActive }
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      let scene =
+        scenes.first { $0.activationState == .foregroundActive }
+        ?? scenes.first { $0.activationState == .foregroundInactive }
       switch scene?.interfaceOrientation {
       case .landscapeLeft?: result("landscapeLeft")
       case .landscapeRight?: result("landscapeRight")

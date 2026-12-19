@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
+import 'package:packcheck/features/packing/ui/bag_camera.dart';
 import 'package:packcheck/features/packing/ui/checklist_screen.dart';
 import 'package:packcheck/features/packing/ui/live_screen.dart';
 import 'package:packcheck/features/packing/ui/packing_parts.dart';
@@ -50,6 +51,18 @@ ChecklistLine _line(int id, String name, {int expected = 1, int packed = 0}) =>
     );
 
 void main() {
+  testWidgets('packing waits for a receipt in portrait', (tester) async {
+    _useLandscapePhone(tester, size: const Size(393, 852));
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: LiveScreen())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Scan receipt'), findsOneWidget);
+    final panel = tester.getRect(find.byKey(const Key('scan-panel')));
+    expect(panel.top, greaterThan(852 / 2));
+  });
+
   testWidgets('packing waits for a receipt', (tester) async {
     _useLandscapePhone(tester);
     await tester.pumpWidget(
@@ -90,6 +103,109 @@ void main() {
       expect(g.inFrame.center.dy, closeTo(.5, 1e-9));
     });
   });
+
+  test('portrait keeps the receipt shape and stays on screen', () {
+    const screen = Size(393, 852);
+    final landscape = receiptGuide(const Size(852, 393), 16 / 9).onScreen;
+    final g = receiptGuide(
+      screen,
+      9 / 16,
+      area: const Rect.fromLTRB(0, 120, 393, 700),
+    );
+    expect(
+      g.onScreen.width / g.onScreen.height,
+      closeTo(landscape.width / landscape.height, 1e-9),
+    );
+    expect(g.onScreen.width, closeTo(.8 * 393, 1e-9));
+    expect(g.onScreen.center.dy, closeTo(410, 1e-9));
+    expect(g.inFrame.left, greaterThanOrEqualTo(0));
+    expect(g.inFrame.right, lessThanOrEqualTo(1));
+    expect(g.inFrame.top, greaterThan(120 / 852));
+    expect(g.inFrame.bottom, lessThan(700 / 852));
+  });
+
+  testWidgets('portrait stacks the camera above the remaining items', (
+    tester,
+  ) async {
+    _useLandscapePhone(tester, size: const Size(393, 852));
+    await _pumpView(
+      tester,
+      ChecklistView(
+        orderNumber: '1052',
+        lines: [
+          _line(1, 'Cheeseburger', packed: 1),
+          _line(2, 'French fries'),
+          _line(3, 'Coca-Cola', expected: 2),
+        ],
+        caption: 'Cheeseburger added',
+      ),
+    );
+
+    expect(_progressText(tester), '1/4 packed');
+    final camera = tester.getRect(find.byType(BagCamera));
+    final remaining = tester.getRect(find.text('REMAINING'));
+    expect(camera.bottom, lessThan(remaining.top));
+    expect(find.text('French fries'), findsOneWidget);
+
+    await _pumpView(
+      tester,
+      const AlertView.wrong(
+        progress: OrderProgress(orderNumber: '1052', packed: 1, expected: 4),
+        product: ProductRef(
+          'Double bacon cheeseburger with extra pickles',
+          category: 'Burgers',
+        ),
+        expected: ProductRef('French fries'),
+      ),
+    );
+    expect(find.text('WRONG BURGER'), findsOneWidget);
+  });
+
+  for (final size in [const Size(852, 393), const Size(393, 852)]) {
+    testWidgets('full camera card keeps the camera visible at $size', (
+      tester,
+    ) async {
+      _useLandscapePhone(tester, size: size);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            backgroundColor: Colors.black,
+            body: Align(
+              alignment: Alignment.bottomLeft,
+              child: SizedBox(
+                width: isPortrait(size) ? size.width : 380,
+                child: ChecklistOverlay(
+                  scale: packScaleFor(size),
+                  view: ChecklistView(
+                    orderNumber: '1053',
+                    lines: [
+                      _line(1, 'Cheeseburger', packed: 1),
+                      _line(2, 'French fries'),
+                      _line(3, 'Chicken nuggets'),
+                      _line(4, 'Apple pie'),
+                      _line(5, 'Coca-Cola', expected: 2),
+                    ],
+                    caption: 'Cheeseburger added',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(_progressText(tester), '1/6 packed');
+      expect(find.text('French fries'), findsOneWidget);
+      expect(find.text('Apple pie'), findsOneWidget);
+      expect(find.text('Coca-Cola'), findsNothing);
+      expect(find.text('+1 more'), findsOneWidget);
+      expect(find.text('Cheeseburger added'), findsOneWidget);
+      final card = tester.getRect(find.byType(ChecklistOverlay));
+      // Most of the camera stays visible.
+      expect(card.width * card.height, lessThan(size.width * size.height / 3));
+    });
+  }
 
   testWidgets('overflowing lines collapse into "+N more"', (tester) async {
     _useLandscapePhone(tester);
