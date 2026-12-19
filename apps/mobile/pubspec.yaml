@@ -62,6 +62,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  image_picker_platform_interface: ^2.11.2
   sqflite_common_ffi: ^2.4.8
 
 # For information on the generic Dart part of this file, see the
@@ -80,7 +81,6 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/demo_catalog/
     # The model is optional at build time: run tool/fetch_model.sh to bundle
     # it, otherwise the app downloads it on first use.
     - assets/models/

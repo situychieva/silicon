@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../../catalog/catalog.dart';
+import '../../catalog/legacy_samples.dart';
 import '../../vision/domain/vision_client.dart';
 import '../domain/engine/packing_engine.dart';
 
@@ -38,7 +39,10 @@ class PackingStore {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
+        onUpgrade: (db, oldVersion, _) async {
+          if (oldVersion < 2) await _removeSamples(db);
+        },
         onCreate: (db, _) async {
           await db.execute(
             'CREATE TABLE merchant (id INTEGER PRIMARY KEY, name TEXT)',
@@ -52,25 +56,47 @@ class PackingStore {
           await db.execute(
             'CREATE UNIQUE INDEX one_active ON orders(active) WHERE active=1',
           );
-          for (final file in ['restaurant', 'manifest']) {
-            final seed = jsonDecode(
-              await rootBundle.loadString('assets/demo_catalog/$file.json'),
-            ) as List;
-            for (final row in seed) {
-              await db.insert('products', {
-                'name': row['name'],
-                'category': row['category'] ?? 'Groceries',
-                'variant': row['variant'],
-                'photo': row['file'] == null
-                    ? null
-                    : 'assets/demo_catalog/${row['file']}',
-              });
-            }
-          }
         },
       ),
     );
     return PackingStore(db, root);
+  }
+
+  // Only remove unchanged version 1 rows. A user can have a real product
+  // with the same name, or may have edited or photographed a sample.
+  static Future<void> _removeSamples(Database db) async {
+    const restaurant = {
+      1: ('Cheeseburger', 'Burgers'),
+      2: ('French fries', 'Sides'),
+      3: ('Chicken nuggets', 'Sides'),
+      4: ('Apple pie', 'Desserts'),
+      5: ('Coca-Cola', 'Drinks'),
+      6: ('Sprite', 'Drinks'),
+    };
+    for (final row in await db.query(
+      'products',
+      where: 'id BETWEEN 1 AND 18',
+    )) {
+      final p = Product.fromRow(row);
+      final bundled = p.photo?.startsWith('assets/demo_catalog/') ?? false;
+      final sample = bundled
+          ? p.category == 'Groceries' &&
+                legacyGroceryPhotos[(p.name, p.variant)]?.id == p.id
+          : p.photo == null &&
+                p.variant == null &&
+                restaurant[p.id] == (p.name, p.category);
+      if (sample && p.price == null) {
+        await db.delete('products', where: 'id = ?', whereArgs: [p.id]);
+      } else if (bundled) {
+        // Keep the edited product without the retired stock photo.
+        await db.update(
+          'products',
+          {'photo': null},
+          where: 'id = ?',
+          whereArgs: [p.id],
+        );
+      }
+    }
   }
 
   Future<List<Product>> products() async =>
@@ -78,8 +104,7 @@ class PackingStore {
   Future<String> merchant() async =>
       (await db.query('merchant')).firstOrNull?['name'] as String? ?? '';
   Future<void> saveCatalog(String name, List<Product> items) async {
-    if (name.trim().isEmpty ||
-        items.any((e) => e.name.trim().isEmpty || e.review != null) ||
+    if (items.any((e) => e.name.trim().isEmpty || e.review != null) ||
         items.map((e) => e.key).toSet().length != items.length) {
       throw const FormatException('Review catalog');
     }
@@ -101,9 +126,8 @@ class PackingStore {
     });
   }
 
-  Future<Uint8List> photo(String path) async => path.startsWith('assets/')
-      ? (await rootBundle.load(path)).buffer.asUint8List()
-      : File('${root.path}/$path').readAsBytes();
+  Future<Uint8List> photo(String path) =>
+      File('${root.path}/$path').readAsBytes();
 
   Future<List<CatalogReference>> references() async {
     final items = await products();

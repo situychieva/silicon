@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import '../../catalog/legacy_samples.dart';
 import '../domain/catalog_index.dart';
 import '../domain/reference_product.dart';
 
@@ -31,14 +32,25 @@ class LabStore {
   Future<List<ReferenceProduct>> loadReferences() async {
     if (!await _references.exists()) return [];
     final raw = jsonDecode(await _references.readAsString()) as List;
-    return [
-      for (final r in raw.cast<Map<String, dynamic>>())
-        ReferenceProduct.fromJson(r),
-    ];
+    final products = raw
+        .cast<Map<String, dynamic>>()
+        .map(ReferenceProduct.fromJson)
+        .toList();
+    final samples = products.where((p) {
+      final sample = legacyGroceryPhotos[(p.name, p.variant)];
+      return sample != null &&
+          p.photoFile == '${p.id}-${sample.hash}.jpg' &&
+          p.photoSha256.startsWith(sample.hash);
+    }).toList();
+    if (samples.isNotEmpty) {
+      products.removeWhere(samples.contains);
+      await saveReferences(products);
+      for (final p in samples) {
+        await deletePhoto(p.photoFile);
+      }
+    }
+    return products;
   }
-
-  /// False only before the first save, so an emptied list stays empty.
-  Future<bool> hasReferences() => _references.exists();
 
   Future<void> saveReferences(List<ReferenceProduct> products) => _writeAtomic(
     _references,

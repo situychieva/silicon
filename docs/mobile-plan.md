@@ -25,7 +25,7 @@ For the [private v0 demo](../README.md#3-schedule), one iPhone runs the packing 
 | Navigation | `go_router` with portrait merchant routes and landscape packing routes |
 | Capture | `image_picker` for menus and packaging, `camera` for receipt stills and packing frames, `wakelock_plus` while packing |
 | Vision | Riverpod provides a [`VisionClient`](../README.md#vision-client). The v0 live implementation uses a dedicated Dio client for the OpenAI Responses API. Scripted tests inject a fake. |
-| Local data | Load bundled JSON and photo asset paths into SQLite once. Save merchant edits and references to new photos in app storage. |
+| Local data | Start with an empty SQLite catalog. Save products locally and keep packaging photos in app storage. |
 | Rules | Pure Dart consumes validated observations, timer ticks and manual actions. It returns updated state and feedback events. |
 | Session | Riverpod serializes changes, persists them in SQLite and exposes the current view. Keep session state independent of the screen lifecycle. |
 | Feedback | Native iOS speech through `flutter_tts`, `HapticFeedback` and short sounds. Play once per event, never on a widget rebuild. |
@@ -70,13 +70,13 @@ Send the [menu batch](../README.md#8-menu-import) in one `menu` request. Show a 
 
 ## 4. PR sequence
 
-Build in the order shown. Item numbers stay stable for links from the team plan. The UI and engine owners work in parallel on items 8–12. Use the seeded catalog until the hands-free demo passes.
+Build in the order shown. Item numbers stay stable for links from the team plan. The UI and engine owners work in parallel on items 8–12. Add the rehearsal products in **Restaurant & menu** before the hands-free demo.
 
 | # | Work | Scope | Target |
 |---|---|---|---|
 | 0 | Vision interface | Agree on the four `VisionClient` operations with the AI owner and prepare fixtures. | 0–1h |
 | 1 | Private iPhone setup | Check signing and permissions. Wire masked key entry, the direct adapter and the fake provider. | 0–2h |
-| 2 | Camera and data | Test full-resolution stills then 4 fps JPEG capture at about 960 px. Time a vision request through to a spoken test alert. Seed SQLite and prepare scripted observations in parallel. | 0–2h |
+| 2 | Camera and data | Test full-resolution stills then 4 fps JPEG capture at about 960 px. Time a vision request through to a spoken test alert. Set up SQLite and prepare scripted observations in parallel. | 0–2h |
 | 8 | Packing shell and receipt | Landscape preview, wakelock, session recovery, automatic capture, read, validation and duplicate guard. Add rescan and manual entry after the first match. | 2–5h, fallback 5–11h |
 | 9 | Frame analysis | Camera and replay sources, local sampling, concurrent vision requests, ordering, interruption and recovery. | 2–5h |
 | 10 | Live checklist | Dart counting and Riverpod views. Speak the start, show progress for the whole order, and reveal unfinished rows in receipt order with "+N more" for overflow. | 2–5h |

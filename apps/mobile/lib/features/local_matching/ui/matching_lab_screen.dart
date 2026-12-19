@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -7,6 +6,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/router.dart';
+import '../../catalog/add_product_dialog.dart';
 import '../application/matching_lab.dart';
 import '../data/image_encoder.dart';
 import '../data/reference_views.dart';
@@ -193,8 +193,7 @@ class _ReferencesSection extends StatelessWidget {
       children: [
         if (state.references.isEmpty)
           Text(
-            'One clear photo per variant on a plain background, with the '
-            'name, size and flavor visible.',
+            'Add a name and a clear packaging photo on a plain background.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         for (final p in state.references)
@@ -204,27 +203,20 @@ class _ReferencesSection extends StatelessWidget {
             lab: lab,
             enabled: !state.busy,
           ),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          key: const Key('load-demo'),
-          onPressed: state.busy ? null : lab.loadDemoCatalog,
-          icon: const Icon(Icons.inventory_2_outlined),
-          label: const Text('Load demo catalog'),
-        ),
       ],
     );
   }
 
   Future<void> _addProduct(BuildContext context) async {
-    final result = await showDialog<_NewProduct>(
+    final result = await showDialog<NewProduct>(
       context: context,
-      builder: (_) => const _AddProductDialog(),
+      builder: (_) =>
+          const AddProductDialog(pickPhoto: _pickPhoto, actionLabel: 'Save'),
     );
     if (result == null) return;
     await lab.addProduct(
       name: result.name,
-      variant: result.variant,
-      photo: result.photo,
+      photo: await result.photo.readAsBytes(),
     );
   }
 }
@@ -267,10 +259,12 @@ class _ReferenceTile extends StatelessWidget {
         onSelected: (action) async {
           switch (action) {
             case 'camera' || 'gallery':
-              final bytes = await _pickPhoto(
+              final file = await _pickPhoto(
                 action == 'camera' ? ImageSource.camera : ImageSource.gallery,
               );
-              if (bytes != null) await lab.replacePhoto(product.id, bytes);
+              if (file != null) {
+                await lab.replacePhoto(product.id, await file.readAsBytes());
+              }
             case 'delete':
               await lab.removeProduct(product.id);
           }
@@ -285,116 +279,13 @@ class _ReferenceTile extends StatelessWidget {
   }
 }
 
-class _NewProduct {
-  const _NewProduct(this.name, this.variant, this.photo);
-
-  final String name;
-  final String? variant;
-  final Uint8List photo;
-}
-
-class _AddProductDialog extends StatefulWidget {
-  const _AddProductDialog();
-
-  @override
-  State<_AddProductDialog> createState() => _AddProductDialogState();
-}
-
-class _AddProductDialogState extends State<_AddProductDialog> {
-  final _name = TextEditingController();
-  final _variant = TextEditingController();
-  Uint8List? _photo;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    _variant.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pick(ImageSource source) async {
-    final bytes = await _pickPhoto(source);
-    if (bytes != null && mounted) setState(() => _photo = bytes);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final ready = _name.text.trim().isNotEmpty && _photo != null;
-    return AlertDialog(
-      title: const Text('Add product'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const Key('product-name'),
-              controller: _name,
-              decoration: const InputDecoration(labelText: 'Name'),
-              textCapitalization: TextCapitalization.sentences,
-              onChanged: (_) => setState(() {}),
-            ),
-            TextField(
-              key: const Key('product-variant'),
-              controller: _variant,
-              decoration: const InputDecoration(
-                labelText: 'Variant (size, flavor)',
-              ),
-            ),
-            const SizedBox(height: 16),
-            if (_photo != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: Image.memory(_photo!, height: 160, fit: BoxFit.cover),
-              ),
-            Row(
-              children: [
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: () => _pick(ImageSource.camera),
-                    icon: const Icon(Icons.photo_camera),
-                    label: const Text('Take'),
-                  ),
-                ),
-                Expanded(
-                  child: TextButton.icon(
-                    onPressed: () => _pick(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library),
-                    label: const Text('Choose'),
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          onPressed: ready
-              ? () => Navigator.pop(
-                  context,
-                  _NewProduct(_name.text, _variant.text, _photo!),
-                )
-              : null,
-          child: const Text('Save'),
-        ),
-      ],
-    );
-  }
-}
-
-Future<Uint8List?> _pickPhoto(ImageSource source) async {
-  final file = await ImagePicker().pickImage(
-    source: source,
-    maxWidth: _pickMaxSide,
-    maxHeight: _pickMaxSide,
-    imageQuality: 92,
-  );
-  return file?.readAsBytes();
-}
+Future<XFile?> _pickPhoto(ImageSource source) => ImagePicker().pickImage(
+  source: source,
+  maxWidth: _pickMaxSide,
+  maxHeight: _pickMaxSide,
+  imageQuality: 92,
+  requestFullMetadata: false,
+);
 
 // -- Index ------------------------------------------------------------------
 

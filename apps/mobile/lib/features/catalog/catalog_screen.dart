@@ -9,6 +9,7 @@ import '../../app/env.dart';
 import '../packing/data/packing_store.dart';
 import '../vision/application/vision_providers.dart';
 import '../vision/domain/vision_client.dart';
+import 'add_product_dialog.dart';
 import 'catalog.dart';
 
 class CatalogScreen extends ConsumerStatefulWidget {
@@ -106,9 +107,6 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
   });
 
   Future<void> _save() => _run(() async {
-    if (_name.text.trim().isEmpty) {
-      throw const FormatException('Enter the restaurant name.');
-    }
     if (_items.any((p) => p.review != null)) {
       throw const FormatException('Review flagged products before saving.');
     }
@@ -125,39 +123,50 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
     if (mounted) Navigator.pop(context);
   });
 
-  Future<void> _edit([Product? item]) async {
+  Future<void> _add() async {
+    final result = await showDialog<NewProduct>(
+      context: context,
+      builder: (_) =>
+          AddProductDialog(pickPhoto: _pickPackage, actionLabel: 'Apply'),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _items.add(Product(name: result.name, photo: _stagePhoto(result.photo)));
+    });
+  }
+
+  Future<void> _edit(Product item) async {
     final edited = await showDialog<Product>(
       context: context,
       builder: (_) => _Editor(item),
     );
     if (!mounted || edited == null) return;
-    setState(() {
-      if (item == null) {
-        _items.add(edited);
-      } else {
-        _items[_items.indexOf(item)] = edited;
-      }
-    });
+    setState(() => _items[_items.indexOf(item)] = edited);
+  }
+
+  Future<XFile?> _pickPackage(ImageSource source) => _picker.pickImage(
+    source: source,
+    imageQuality: 95,
+    requestFullMetadata: false,
+  );
+
+  String _stagePhoto(XFile file) {
+    final path = 'package-${DateTime.now().microsecondsSinceEpoch}.jpg';
+    _pending[path] = file;
+    return path;
   }
 
   Future<void> _package(Product p) => _run(() async {
-    final file = await _picker.pickImage(
-      source: ImageSource.camera,
-      imageQuality: 95,
-    );
-    if (file == null) return;
-    final path = 'package-${DateTime.now().microsecondsSinceEpoch}.jpg';
-    _pending[path] = file;
-    p.photo = path;
+    final file = await _pickPackage(ImageSource.camera);
+    if (file != null) p.photo = _stagePhoto(file);
   });
 
   Widget _thumb(Product p) {
     final path = p.photo;
     if (path == null) return const Icon(Icons.add_a_photo_outlined);
-    final provider = path.startsWith('assets/')
-        ? AssetImage(path)
-        : FileImage(File(_pending[path]?.path ?? '${_store!.root.path}/$path'))
-              as ImageProvider;
+    final provider = FileImage(
+      File(_pending[path]?.path ?? '${_store!.root.path}/$path'),
+    );
     return Image(
       image: ResizeImage(provider, width: 120),
       width: 44,
@@ -208,7 +217,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                   TextField(
                     controller: _name,
                     decoration: const InputDecoration(
-                      labelText: 'Restaurant name',
+                      labelText: 'Restaurant name (optional)',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -289,23 +298,26 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                         ),
                       ),
                       TextButton.icon(
-                        onPressed: () => _edit(),
+                        onPressed: _add,
                         icon: const Icon(Icons.add),
                         label: const Text('Add'),
                       ),
                     ],
                   ),
-                  const Text(
-                    'Tap a product to edit it. Tap its camera or photo to take a clear packaging photo on a plain background.',
+                  Text(
+                    _items.isEmpty
+                        ? 'Add your first product with a name and a clear packaging photo.'
+                        : 'Tap a product to edit it. Tap its camera or photo to take a new packaging photo.',
                   ),
                   for (final group in groups.entries) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(top: 16, bottom: 4),
-                      child: Text(
-                        group.key,
-                        style: Theme.of(context).textTheme.titleMedium,
+                    if (groups.length > 1 || group.key != 'Other')
+                      Padding(
+                        padding: const EdgeInsets.only(top: 16, bottom: 4),
+                        child: Text(
+                          group.key,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
                       ),
-                    ),
                     for (final p in group.value)
                       ListTile(
                         contentPadding: EdgeInsets.zero,
@@ -347,24 +359,24 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
 
 class _Editor extends StatefulWidget {
   const _Editor(this.product);
-  final Product? product;
+  final Product product;
   @override
   State<_Editor> createState() => _EditorState();
 }
 
 class _EditorState extends State<_Editor> {
   final _form = GlobalKey<FormState>();
-  late final draft = Product.fromRow(widget.product?.toRow() ?? {'name': ''});
+  late final draft = Product.fromRow(widget.product.toRow());
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.product == null ? 'Add product' : 'Review product'),
+    title: const Text('Review product'),
     scrollable: true,
     content: Form(
       key: _form,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (widget.product?.review != null) Text(widget.product!.review!),
+          if (widget.product.review != null) Text(widget.product.review!),
           TextFormField(
             initialValue: draft.name,
             decoration: const InputDecoration(labelText: 'Product name'),

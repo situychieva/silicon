@@ -5,10 +5,12 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:packcheck/features/local_matching/application/demo_catalog.dart';
 import 'package:packcheck/features/local_matching/application/matching_lab.dart';
 import 'package:packcheck/features/local_matching/data/lab_store.dart';
 import 'package:packcheck/features/local_matching/data/model_store.dart';
+import 'package:packcheck/features/local_matching/data/reference_views.dart';
+import 'package:packcheck/features/local_matching/domain/catalog_index.dart';
+import 'package:packcheck/features/local_matching/domain/reference_product.dart';
 
 import 'fakes.dart';
 
@@ -26,9 +28,7 @@ void main() {
     bytes: fakeModel.length,
   );
 
-  // Shipped with the app in the "demo" tests.
   Uint8List? bundledModel;
-  List<DemoProduct>? demo;
 
   ProviderContainer makeContainer() => ProviderContainer(
     overrides: [
@@ -41,7 +41,6 @@ void main() {
           ),
           inbox: Directory('${root.path}/inbox'),
           bundledModel: () async => bundledModel,
-          demoCatalog: demo == null ? null : () async => demo!,
         ),
       ),
       encoderFactoryProvider.overrideWithValue(
@@ -60,7 +59,6 @@ void main() {
 
   setUp(() async {
     bundledModel = null;
-    demo = null;
     root = await Directory.systemTemp.createTemp('matching_lab_test');
     container = makeContainer();
   });
@@ -92,66 +90,80 @@ void main() {
     expect(container.read(matchingLabProvider).model, ModelStatus.missing);
   });
 
-  group('demo app', () {
+  group('bundled model', () {
     setUp(() {
-      container.dispose();
       bundledModel = Uint8List.fromList(fakeModel);
-      demo = [
-        DemoProduct(
-          name: 'Juice',
-          variant: 'Orange',
-          photo: solidJpeg(240, 140, 0),
-        ),
-        DemoProduct(name: 'Milk', photo: solidJpeg(230, 230, 240)),
-        DemoProduct(
-          name: 'Yoghurt',
-          variant: 'Blueberry',
-          photo: solidJpeg(60, 40, 160),
-        ),
-      ];
-      container = makeContainer();
     });
 
-    test('first launch installs the bundled model, loads the demo catalog '
-        'and builds the index without a tap', () async {
+    test('first launch installs the model with an empty catalog', () async {
       container.read(matchingLabProvider);
-      await until((s) => s.canQuery && !s.busy);
+      await until((s) => s.encoderReady);
       final state = container.read(matchingLabProvider);
-      expect(state.references.map((p) => p.label), [
-        'Juice · Orange',
-        'Milk',
-        'Yoghurt · Blueberry',
-      ]);
-      expect(state.indexUpToDate, isTrue);
-      expect(state.index!.vectorCount, 3 * 21);
+      expect(state.references, isEmpty);
+      expect(state.canQuery, isFalse);
+      expect(state.index, isNull);
       expect(File('${root.path}/models/fake.onnx').existsSync(), isTrue);
     });
 
-    test('an emptied catalog stays empty after a restart; the demo can be '
-        'loaded again on request', () async {
+    test('removes old sample photos and their cached matches', () async {
+      final store = LabStore(Directory('${root.path}/lab'));
+      const sample = ReferenceProduct(
+        id: 25,
+        name: 'Bravo juice',
+        variant: 'Apple',
+        photoFile: '25-ecceaf781df5.jpg',
+        photoSha256:
+            'ecceaf781df5d743404d95dd87e6310a6c0932eaa6b4d1d89e44a8cbb256f2b4',
+      );
+      await store.photos.create(recursive: true);
+      await store.photo(sample.photoFile).create();
+      await store.saveReferences([sample]);
+      await store.saveIndex(
+        CatalogIndex(
+          merchantKey: kLabMerchantKey,
+          encoderId: spec.encoderId,
+          preprocessingVersion: kIndexPreprocessingVersion,
+          entries: [
+            IndexEntry(
+              productId: sample.id,
+              photoSha256: sample.photoSha256,
+              vectors: axis(0),
+            ),
+          ],
+        ),
+      );
+
+      container.read(matchingLabProvider);
+      await until((s) => s.encoderReady && !s.busy && s.indexUpToDate);
+      final state = container.read(matchingLabProvider);
+      expect(state.references, isEmpty);
+      expect(state.canQuery, isFalse);
+      expect(state.index!.productCount, 0);
+      expect(await store.photo(sample.photoFile).exists(), isFalse);
+      expect(await store.loadReferences(), isEmpty);
+    });
+
+    test('keeps a sample with a user-supplied photo', () async {
+      final store = LabStore(Directory('${root.path}/lab'));
+      final photo = await store.savePhoto(1, solidJpeg(20, 30, 40));
+      await store.saveReferences([
+        ReferenceProduct(
+          id: 1,
+          name: 'Bravo juice',
+          variant: 'Apple',
+          photoFile: photo.fileName,
+          photoSha256: photo.sha256,
+        ),
+      ]);
       container.read(matchingLabProvider);
       await until((s) => s.canQuery && !s.busy);
-      final lab = container.read(matchingLabProvider.notifier);
-      for (final p in [...container.read(matchingLabProvider).references]) {
-        await lab.removeProduct(p.id);
-      }
-      container.dispose();
-
-      container = makeContainer();
-      container.read(matchingLabProvider);
-      await until((s) => s.encoderReady);
-      expect(container.read(matchingLabProvider).references, isEmpty);
-
-      await container.read(matchingLabProvider.notifier).loadDemoCatalog();
       final state = container.read(matchingLabProvider);
-      expect(state.references, hasLength(3));
-      expect(state.indexUpToDate, isTrue);
+      expect(state.references.single.label, 'Bravo juice · Apple');
+      expect(state.index!.productCount, 1);
     });
 
     test('a bundled model with the wrong hash is not installed', () async {
-      container.dispose();
       bundledModel = Uint8List.fromList(utf8.encode('tampered model!'));
-      container = makeContainer();
       container.read(matchingLabProvider);
       await until((s) => s.model != ModelStatus.checking);
       expect(container.read(matchingLabProvider).model, ModelStatus.missing);
@@ -169,8 +181,7 @@ void main() {
     test('adds products, builds the index and shortlists photos', () async {
       final lab = container.read(matchingLabProvider.notifier);
       await lab.addProduct(
-        name: 'Coca-Cola',
-        variant: '0.5 L',
+        name: '  Coca-Cola  ',
         photo: solidJpeg(220, 20, 20),
       );
       await lab.addProduct(name: 'Sprite', photo: solidJpeg(20, 200, 40));
@@ -192,7 +203,7 @@ void main() {
         state.photoResults.map(
           (r) => state.labels[r.shortlist.best!.productId],
         ),
-        ['Sprite', 'Coca-Cola · 0.5 L'],
+        ['Sprite', 'Coca-Cola'],
       );
 
       // Every analyzed image is a JSON line after the session header.

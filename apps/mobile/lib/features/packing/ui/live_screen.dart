@@ -151,6 +151,16 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _manual(PackingSession s) async {
+    if (s.catalog.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Add products in Restaurant & menu before starting a manual order.',
+          ),
+        ),
+      );
+      return;
+    }
     _dialog = true;
     _mode(null);
     final result = await showDialog<(String, Map<int, int>)>(

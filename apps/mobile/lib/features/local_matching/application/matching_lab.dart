@@ -15,7 +15,7 @@ import '../data/preprocessing.dart';
 import '../data/reference_views.dart';
 import '../domain/catalog_index.dart';
 import '../domain/reference_product.dart';
-import 'demo_catalog.dart';
+import 'bundled_model.dart';
 import 'index_builder.dart';
 
 /// Until restaurant setup (mobile plan item 3) stores a `merchant_id`, the
@@ -29,7 +29,6 @@ class LabEnvironment {
     required this.models,
     required this.inbox,
     this.bundledModel,
-    this.demoCatalog,
   });
 
   final LabStore store;
@@ -41,9 +40,6 @@ class LabEnvironment {
   /// The model shipped inside the app, if the build included it
   /// (`tool/fetch_model.sh`).
   final Future<Uint8List?> Function()? bundledModel;
-
-  /// Products loaded on first launch so the lab works without setup.
-  final Future<List<DemoProduct>> Function()? demoCatalog;
 }
 
 final labEnvironmentProvider = FutureProvider<LabEnvironment>((ref) async {
@@ -63,7 +59,6 @@ final labEnvironmentProvider = FutureProvider<LabEnvironment>((ref) async {
     ),
     inbox: shared,
     bundledModel: () => loadBundledModel(rootBundle, mobileClipS0),
-    demoCatalog: () => loadDemoCatalog(rootBundle),
   );
 });
 
@@ -152,7 +147,10 @@ class LabState {
       indexedCount == references.length &&
       index!.productCount == references.length;
 
-  bool get canQuery => encoderReady && (index?.productCount ?? 0) > 0;
+  bool get canQuery =>
+      encoderReady &&
+      (index?.productCount ?? 0) > 0 &&
+      indexedCount == index!.productCount;
 
   Map<int, String> get labels => {for (final p in references) p.id: p.label};
 
@@ -218,10 +216,6 @@ class MatchingLab extends Notifier<LabState> {
   Future<void> _load() async {
     try {
       final env = await _environment;
-      if (!await env.store.hasReferences()) {
-        // First launch: start with the demo catalog.
-        await _addDemoProducts(env);
-      }
       final refs = await env.store.loadReferences();
       if (!ref.mounted) return;
       state = state.copyWith(references: refs);
@@ -235,7 +229,6 @@ class MatchingLab extends Notifier<LabState> {
         return;
       }
       await _openEncoder(model);
-      await _buildIfStale();
     } catch (e) {
       if (ref.mounted) {
         state = state.copyWith(
@@ -272,20 +265,16 @@ class MatchingLab extends Notifier<LabState> {
       encoderId: () => encoder.id,
       index: () => index,
     );
+    // An empty catalog can still have an old index of retired samples.
+    if (!state.indexUpToDate &&
+        (state.references.isNotEmpty || index != null)) {
+      await buildIndex();
+    }
   }
 
   Future<File?> _installBundledModel(LabEnvironment env) async {
     final bytes = await env.bundledModel?.call();
     return bytes == null ? null : env.models.install(bytes);
-  }
-
-  /// Builds the index right away when photos have no vectors yet, so the demo
-  /// is ready without a tap.
-  Future<void> _buildIfStale() async {
-    if (!ref.mounted) return;
-    if (state.references.isNotEmpty && !state.indexUpToDate) {
-      await buildIndex();
-    }
   }
 
   Future<void> downloadModel() async {
@@ -302,7 +291,6 @@ class MatchingLab extends Notifier<LabState> {
         },
       );
       await _openEncoder(file);
-      await _buildIfStale();
     } catch (e) {
       if (ref.mounted) {
         state = state.copyWith(
@@ -338,7 +326,6 @@ class MatchingLab extends Notifier<LabState> {
 
   Future<void> addProduct({
     required String name,
-    String? variant,
     required Uint8List photo,
   }) async {
     final env = await _environment;
@@ -348,42 +335,10 @@ class MatchingLab extends Notifier<LabState> {
     final product = ReferenceProduct(
       id: id,
       name: name.trim(),
-      variant: (variant?.trim().isEmpty ?? true) ? null : variant!.trim(),
       photoFile: saved.fileName,
       photoSha256: saved.sha256,
     );
     await _saveReferences([...refs, product]);
-  }
-
-  /// Adds the demo products that are not in the list yet, then indexes them.
-  Future<void> loadDemoCatalog() async {
-    if (state.busy) return;
-    await _addDemoProducts(await _environment);
-    if (state.encoderReady) await _buildIfStale();
-  }
-
-  Future<void> _addDemoProducts(LabEnvironment env) async {
-    final demo = await env.demoCatalog?.call() ?? const [];
-    final refs = [...await env.store.loadReferences()];
-    final existing = {for (final p in refs) p.label};
-    var nextId = refs.fold(0, (max, p) => p.id > max ? p.id : max) + 1;
-    for (final d in demo) {
-      final product = ReferenceProduct(
-        id: nextId,
-        name: d.name,
-        variant: d.variant,
-        photoFile: '',
-        photoSha256: '',
-      );
-      if (existing.contains(product.label)) continue;
-      final saved = await env.store.savePhoto(nextId, d.photo);
-      refs.add(
-        product.copyWith(photoFile: saved.fileName, photoSha256: saved.sha256),
-      );
-      nextId++;
-    }
-    await env.store.saveReferences(refs);
-    if (ref.mounted) state = state.copyWith(references: refs);
   }
 
   Future<void> replacePhoto(int productId, Uint8List photo) async {
