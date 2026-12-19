@@ -80,12 +80,12 @@ Hours follow the spec's schedule. "Backend dep" lists what we need merged on the
 | # | PR | Scope | Backend dep | Target |
 |---|---|---|---|---|
 | 0 | **Monorepo skeleton** | Root README, `.gitignore`, `apps/`, `contracts/` with the drafts above, path-filtered CI | none (coordinate) | 0–1h |
-| 1 | **Flutter scaffold** | `flutter create apps/mobile` (iOS only), bundle ID and signing, Riverpod, go_router, theme, env config, Dio client, `Info.plist` camera and photo permissions, runs on the iPhone | — | 0–2h |
+| 1 | **Flutter scaffold** | `flutter create apps/mobile` (iOS only), bundle ID and signing, Riverpod, go_router, theme, env config, Dio client, `Info.plist` camera and photo permissions, **App Transport Security exception + Local Network permission** (plain `http`/`ws` to the Mac on the LAN), runs on the iPhone | — | 0–2h |
 | 2 | **Frame-capture spike** | Camera stream → 4 fps throttle → downscale to about 960 px → JPEG in an isolate. Measure ms per frame on the device. If too slow, use a small Swift channel (`CIImage` → `jpegData`) instead. Throwaway debug screen. | — | 0–2h, in parallel with #1 |
 | 3 | **Restaurant setup** | Welcome screen, name field, `POST /merchants`, persist `merchant_id`, route to import or inventory | `/merchants` | 2–3h |
-| 4 | **Menu image batch** | Gallery multi-select + camera, thumbnail grid, remove, retake, add more, mixed sources | — | 2–4h |
+| 4 | **Menu image batch** | Gallery multi-select + camera, thumbnail grid, remove, retake, add more, mixed sources. **Always re-encode to JPEG** (iPhone photos are HEIC by default) | — | 2–4h |
 | 5 | **Upload + progress** | Multipart upload with progress, poll the import, live counters, `RetryRequired` state + retry | `/menu-imports`, `GET` | 3–4h |
-| 6 | **Catalog review** | Grouped by category, inline edit of name and price, remove, add, "needs attention" filter, conflicting-price flag, photo placeholder, single-action confirm with idempotency key | `/confirm`, `/products` | 4–6h |
+| 6 | **Catalog review** | Grouped by category, inline edit of name and price, remove, add, "needs attention" filter, conflicting-price flag, photo placeholder, single-action confirm with **one idempotency key per import, persisted across app restarts** | `/confirm`, `/products` | 4–6h |
 | 7 | **Inventory + packaging photos** | Inventory list, product edit, menu vs package photo side by side, take or replace photo | `PATCH /products`, `/products/{id}/images` | 5–6h |
 | 8 | **Packing shell** | Landscape lock, wakelock, live preview, `POST /sessions`, recover with `GET /sessions/{id}` | `/sessions` | 6–7h |
 | 9 | **Frame streaming** | `FrameSource` interface (camera, or bundled recorded frames for the demo fallback), WebSocket send, reconnect with backoff, connection indicator, stop streaming on background | WS endpoint | 7–9h |
@@ -97,6 +97,13 @@ Hours follow the spec's schedule. "Backend dep" lists what we need merged on the
 | 15 | **Demo polish** | Fake-mode demo script, recorded-footage mode, AirPlay check (iOS screen mirroring; nothing to build), copy and typography | — | 18–21h |
 
 **Feature freeze at hour 18.** After that, only bug fixes and demo PRs.
+
+### Mobile-side rules (from the review of PR #0)
+
+- Uploads are always JPEG. The picker re-encodes, so the backend never sees HEIC.
+- The confirm idempotency key is generated once per import and stored locally, so a crash or relaunch mid-save cannot duplicate the catalog.
+- WebSocket and REST models parse defensively. Every id or URL that can be missing for some `kind` is nullable in Dart, and an unknown `type` or `kind` is logged and ignored, never thrown.
+- Product images for alerts are looked up from the locally cached `/products` list by `product_id`, so the app doesn't depend on the alert carrying a URL.
 
 ## 5. Risks and decisions
 
