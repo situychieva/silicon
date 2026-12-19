@@ -3,7 +3,7 @@ import '../../packing/domain/engine/order.dart';
 import '../../packing/domain/engine/receipt.dart';
 
 final _order = RegExp(
-  r'^(?:(?:order|buyurtma|заказ)\s*(?:no\.?)?\s*:?\s*[#№-]?|[#№])\s*([a-z]*-?\d+[a-z0-9-]*)$',
+  r'^(?:(?:order|buyurtma|заказ)\s*(?:n[oº°]\.?)?\s*:?\s*[#№-]?|[#№])\s*([a-z]*-?\d+[a-z0-9-]*)$',
   caseSensitive: false,
   unicode: true,
 );
@@ -27,24 +27,109 @@ const _incomplete = ReceiptRead(
   wholeReceiptVisible: false,
 );
 
-/// The order number opens the item section. Require a footer so a photo
-/// ending halfway down the item list cannot silently start a smaller order.
-ReceiptRead parseReceipt(List<String> rows, List<CatalogProduct> catalog) {
+typedef _Item = ({String name, int quantity});
+
+/// A null row contains a clipped or low-confidence OCR fragment. Never drop
+/// one from the item list, even when the other quantities add up.
+ReceiptRead parseReceipt(List<String?> rows, List<CatalogProduct> catalog) {
   String? number;
+  final body = <String?>[];
+  for (final row in rows) {
+    final text = row?.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (text != null && _separator.hasMatch(text)) continue;
+    final header = _order.firstMatch(text ?? '');
+    if (header != null) {
+      if (number != null) return _incomplete;
+      number = header[1];
+    } else if (number != null) {
+      body.add(text);
+    }
+  }
+  if (number == null) return _incomplete;
+
+  final table = body.indexWhere((row) => _dishHeading.hasMatch(row ?? ''));
+  final items = table < 0
+      ? _ticketItems(body)
+      : _invoiceItems(body.skip(table + 1));
+  if (items == null || items.isEmpty) return _incomplete;
+
+  final products = {for (final p in catalog) p: productLabelKey(p.label)};
+  return ReceiptRead(
+    orderNumber: number,
+    lines: [
+      for (final item in items) _match(item.name, item.quantity, products),
+    ],
+  );
+}
+
+// Russian delivery invoices put customer and dispatch details between the
+// order number and the table. Vision can mix Latin and Cyrillic in "К-во".
+final _dishHeading = RegExp(
+  r'^наименование [кk](?:ол)?-[вb][оo] цена сумма$',
+  caseSensitive: false,
+  unicode: true,
+);
+final _dishCount = RegExp(
+  r'^количество блюд\s*:?\s*(\d+)$',
+  caseSensitive: false,
+  unicode: true,
+);
+final _dishQuantity = RegExp(
+  r'^(\d+)\s*(?:шт|порц)\.?\s*[xх×][\d ]*$',
+  caseSensitive: false,
+  unicode: true,
+);
+
+/// Each name has its own quantity row. The price columns can be absent for
+/// free items. Only the printed dish count can close this table.
+List<_Item>? _invoiceItems(Iterable<String?> rows) {
+  final items = <_Item>[];
+  String? name;
+  var units = 0;
+  var ended = false;
+  for (final text in rows) {
+    // Totals, payment and comments are outside the counted table.
+    if (ended && text == null) continue;
+    if (text == null || _dishHeading.hasMatch(text)) return null;
+    final count = _dishCount.firstMatch(text);
+    final quantity = _dishQuantity.firstMatch(text);
+    if (ended) {
+      if (count != null ||
+          quantity != null ||
+          _prefix.hasMatch(text) ||
+          _suffix.hasMatch(text)) {
+        return null;
+      }
+      continue;
+    }
+    if (count != null) {
+      if (name != null || int.tryParse(count[1]!) != units) return null;
+      ended = true;
+    } else if (quantity != null) {
+      final value = int.tryParse(quantity[1]!);
+      if (name == null || value == null || value <= 0) return null;
+      items.add((name: name, quantity: value));
+      units += value;
+      name = null;
+    } else {
+      if (name != null || !_letter.hasMatch(text) || _unclear.hasMatch(text)) {
+        return null;
+      }
+      name = text;
+    }
+  }
+  return ended ? items : null;
+}
+
+/// Simple tickets start immediately after the order number. Require a footer
+/// so a photo ending halfway down the list cannot start a smaller order.
+List<_Item>? _ticketItems(List<String?> rows) {
   final items = <String>[];
   int? expected;
   var quantityColumn = false;
   var ended = false;
-  for (final row in rows) {
-    final text = row.trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (_separator.hasMatch(text)) continue;
-    final header = _order.firstMatch(text);
-    if (header != null) {
-      if (number != null) return _incomplete;
-      number = header[1];
-      continue;
-    }
-    if (number == null) continue; // Merchant name and contact details.
+  for (final text in rows) {
+    if (text == null) return null;
     if (items.isEmpty && _heading.hasMatch(text)) {
       quantityColumn = true;
       continue;
@@ -54,30 +139,29 @@ ReceiptRead parseReceipt(List<String> rows, List<CatalogProduct> catalog) {
     if (count != null) {
       final value = int.tryParse((count[1] ?? count[2])!);
       if (value == null || (expected != null && value != expected)) {
-        return _incomplete;
+        return null;
       }
       expected = value;
       ended = true;
     } else if (_footer.hasMatch(text)) {
       ended = true;
     } else {
-      if (ended) return _incomplete;
+      if (ended) return null;
       items.add(text);
     }
   }
-  if (!ended || number == null || items.isEmpty) return _incomplete;
+  if (!ended) return null;
 
-  final products = {for (final p in catalog) p: productLabelKey(p.label)};
-  final lines = <ReceiptLine>[];
+  final lines = <_Item>[];
   var units = 0;
   for (final item in items) {
     final parsed = _item(item, allowBare: quantityColumn || expected != null);
-    if (parsed == null) return _incomplete;
+    if (parsed == null) return null;
     units += parsed.quantity;
-    lines.add(_match(parsed.name, parsed.quantity, products));
+    lines.add(parsed);
   }
-  if (expected != null && units != expected) return _incomplete;
-  return ReceiptRead(orderNumber: number, lines: lines);
+  if (expected != null && units != expected) return null;
+  return lines;
 }
 
 // A bare number could be a price. Only accept it under a quantity heading
@@ -93,7 +177,7 @@ final _unclear = RegExp(
   unicode: true,
 );
 
-({String name, int quantity})? _item(String text, {required bool allowBare}) {
+_Item? _item(String text, {required bool allowBare}) {
   final label = text.replaceFirst(_price, '');
   final prefix = _prefix.firstMatch(label);
   final suffix = _suffix.firstMatch(label);

@@ -345,6 +345,41 @@ void main() {
     );
 
     test(
+      'tolerates noise outside the invoice but requires every item',
+      () async {
+        final rows = [
+          box('***', .05, confidence: .3),
+          box('Заказ Nº 141', .15),
+          box('Customer', .22, confidence: .3),
+          box('Наименование', .3),
+          box('K-во Цена Сумма', .3, left: .5),
+          box('Fries Medium', .4),
+          box('1 порц х', .47),
+          box('0 0', .47, left: .6),
+          box('Количество блюд:', .55),
+          box('1', .55, left: .6),
+          box('***', .7, confidence: .3),
+        ];
+        messenger.setMockMethodCallHandler(channel, (_) async => rows);
+        Future<ReceiptRead> read() async =>
+            (await client().readReceipt(jpeg: jpeg, catalog: [fries])).value;
+        final result = await read();
+        expect(result.orderNumber, '141');
+        expect(result.lines.single.productId, fries.id);
+        expect(result.lines.single.quantity, 1);
+
+        for (final index in [1, 3, 5, 6, 9]) {
+          rows[index]['confidence'] = .3;
+          expect((await read()).wholeReceiptVisible, isFalse);
+          rows[index]['confidence'] = .95;
+        }
+        rows.add(box('Burger', .36, left: 0));
+        expect((await read()).wholeReceiptVisible, isFalse);
+        expect(adapter.requests, isEmpty);
+      },
+    );
+
+    test(
       'never skips a clipped or low-confidence row, even with a key',
       () async {
         for (final uncertain in [

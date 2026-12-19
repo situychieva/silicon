@@ -7,10 +7,32 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image/image.dart' as img;
 
+import '../../catalog/catalog.dart';
 import 'frame_buffer.dart';
 
 /// Keep small print legible while limiting memory used by native OCR.
 const kReceiptLongestSide = 3072;
+
+/// Keep small print at camera resolution by cropping the landscape still
+/// before resizing. Leave half a guide width around it for positioning error.
+Uint8List encodeReceipt((Uint8List, Rect) input) {
+  final (bytes, guide) = input;
+  final photo = decodeUpright(bytes);
+  if (photo.width <= photo.height) {
+    return encodeResizedJpeg(photo, kReceiptLongestSide);
+  }
+  final area = guide
+      .inflate(guide.width / 2)
+      .intersect(const Rect.fromLTWH(0, 0, 1, 1));
+  final paper = img.copyCrop(
+    photo,
+    x: (area.left * photo.width).round(),
+    y: (area.top * photo.height).round(),
+    width: (area.width * photo.width).round(),
+    height: (area.height * photo.height).round(),
+  );
+  return encodeResizedJpeg(paper, kReceiptLongestSide);
+}
 
 FrameBuffer cameraBuffer(CameraImage image) => FrameBuffer(
   width: image.width,

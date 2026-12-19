@@ -45,7 +45,6 @@ class _TextBox {
   double get center => (top + bottom) / 2;
   double get height => bottom - top;
 
-  // An uncertain fragment must invalidate the scan, never disappear from it.
   bool get readable =>
       text.isNotEmpty &&
       confidence >= .6 &&
@@ -58,9 +57,9 @@ class _TextBox {
 }
 
 /// OCR can report the quantity column separately, even after all the names.
-/// Join fragments with overlapping baselines before parsing item lines.
-List<String> _rows(List<_TextBox> boxes) {
-  if (boxes.any((box) => !box.readable)) return [];
+/// Join fragments with overlapping baselines. Keep uncertain rows in place
+/// so the parser can distinguish unreadable items from unrelated text.
+List<String?> _rows(List<_TextBox> boxes) {
   boxes.sort((a, b) => a.center.compareTo(b.center));
   final rows = <List<_TextBox>>[];
   for (final box in boxes) {
@@ -73,8 +72,10 @@ List<String> _rows(List<_TextBox> boxes) {
   }
   return [
     for (final row in rows)
-      (row..sort((a, b) => a.left.compareTo(b.left)))
-          .map((box) => box.text)
-          .join(' '),
+      row.every((box) => box.readable)
+          ? (row..sort((a, b) => a.left.compareTo(b.left)))
+                .map((box) => box.text)
+                .join(' ')
+          : null,
   ];
 }
