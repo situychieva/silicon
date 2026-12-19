@@ -1,6 +1,6 @@
 # PackCheck — Mobile plan (Flutter, iPhone)
 
-Owner: Mobile (Developer 1). Source spec: `PackCheck-Hackathon-Plan.md`.
+Owner: Mobile (Developer 1). Source spec: [PackCheck plan](../README.md).
 
 ## 0. Working rules
 
@@ -89,7 +89,7 @@ Hours follow the spec's schedule. "Backend dep" lists what we need merged on the
 | 7 | **Inventory + packaging photos** | Inventory list, product edit, menu vs package photo side by side, take or replace photo | `PATCH /products`, `/products/{id}/images` | 5–6h |
 | 8 | **Packing shell** | Landscape lock, wakelock, live preview, `POST /sessions`, recover with `GET /sessions/{id}` | `/sessions` | 6–7h |
 | 9 | **Frame streaming** | `FrameSource` interface (camera, or bundled recorded frames for the demo fallback), WebSocket send, reconnect with backoff, connection indicator, stop streaming on background | WS endpoint | 7–9h |
-| 10 | **Live checklist** | Header (order number, progress bar, n/N), adaptive remaining list: grouped counters, completed rows removed, overflow "+N", large photos when 1–2 product types remain, optional full receipt view, no scrolling | WS `state` | 9–12h |
+| 10 | **Live checklist** | Header (order number, progress bar, n/N for the entire order). Group quantities by product, show unfinished lines in receipt order and use "+N more" for overflow. Reveal more lines as completed rows drop off. No scrolling. | WS `state` | 9–12h |
 | 11 | **Alerts + feedback** | Wrong-product screen (photo → photo), extra, missing, uncertain, and `FeedbackService` implementing the spec's feedback table (color, TTS, haptic, beep), with debounce so alerts don't stack | WS `event` and `alert` | 12–15h |
 | 12 | **Verification loop** | Finish → `POST /verify`, blocked-with-reason screen, manual resolve via `/correct`, green verified screen, auto-reset for the next receipt | `/verify`, `/correct` | 13–15h |
 | 13 | **End-to-end integration** | Switch all features to live, fix contract drift, run the spec's demo script on device | all | 15–18h |
@@ -103,7 +103,7 @@ Hours follow the spec's schedule. "Backend dep" lists what we need merged on the
 | Risk | Mitigation |
 |---|---|
 | Converting camera frames to JPEG in Dart is too slow at 4 fps | PR #2 spike measures it on the device in hour 0–2. Fallback: native Swift encoder through a method channel |
-| Backend not ready when the UI is | Fake repositories in every PR. Fake WS replays a scripted demo order (the spec's 5-item scenario) |
+| Backend not ready when the UI is | Fake repositories in every PR. Fake WS replays the [demo flow](../README.md#1-the-demo-we-are-building-toward) using the products selected at order entry. |
 | Wi-Fi at the venue | `API_BASE_URL` is configurable at runtime from a hidden debug screen. Option to hotspot from the Mac |
 | Live recognition is unreliable | `FrameSource` can replay pre-extracted JPEG frames from recorded wearable footage through the same pipeline |
 | Mixed orientations | Portrait for merchant routes, landscape-locked for packing routes, set in the router |
@@ -119,6 +119,6 @@ Hours follow the spec's schedule. "Backend dep" lists what we need merged on the
 - [ ] Packing: checklist updates hands-free from WS state
 - [ ] Wrong product → red screen + spoken warning + strong haptic within 5 s of the event (hour 15 milestone)
 - [ ] Missing product blocks verification
-- [ ] Large order fits without scrolling
+- [ ] Start an order with at least five distinct products in both fake and live modes. Check that progress includes lines hidden under "+N more" and verification waits for the last item.
 - [ ] Camera or network interruption shows status and recovers the session
 - [ ] Full demo script runs on device and through AirPlay (hour 18 milestone)
