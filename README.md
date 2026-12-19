@@ -132,7 +132,7 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 
 | Item | Choice |
 |---|---|
-| Phone | iPhone, rear camera, landscape, screen facing the packer |
+| Phone | iPhone, rear camera, landscape on the mount (portrait also works), screen facing the packer |
 | Mount | [REMAX RM-C56 magnetic neck mount](https://www.olx.uz/d/obyavlenie/derzhatel-dlya-semki-ot-pervogo-litsa-pov-remax-rm-c56-ID4hk9o.html), listed at 199,000 UZS |
 | Position | Phone 10–15 cm out from the chest, rear camera tilted 35–45° down. Adjust from real footage. |
 | Feedback | Voice first, full-screen colour second, vibration only if it can be felt on the mount |
@@ -358,6 +358,8 @@ Cropping product photos out of the menu images is P1. Until then the app shows p
 ## 9. App screens
 
 ### Packing mode, landscape
+
+Packing also turns to portrait. The camera sits above the remaining list, and alerts show the picture above the words.
 
 ```text
 ┌────────────────────────────────────────────────────┐

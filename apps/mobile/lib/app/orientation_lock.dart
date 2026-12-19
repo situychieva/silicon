@@ -3,8 +3,9 @@ import 'package:flutter/widgets.dart';
 
 /// Locks the device orientation while [child] is on screen.
 ///
-/// Merchant screens use [OrientationLock.portrait]. Packing screens (phone
-/// worn on the chest mount) use [OrientationLock.landscape].
+/// Merchant screens use [OrientationLock.portrait]. Packing screens use
+/// [OrientationLock.packing]: the phone may sit on a chest mount in
+/// landscape or be held or stood up in portrait.
 ///
 /// The lock is applied in `initState`. Switch between merchant and packing
 /// mode with `context.go(...)`, which replaces the page, rather than
@@ -19,8 +20,11 @@ class OrientationLock extends StatefulWidget {
   const OrientationLock.portrait({super.key, required this.child})
     : orientations = const [DeviceOrientation.portraitUp];
 
-  const OrientationLock.landscape({super.key, required this.child})
+  /// Portrait and both landscape sides. Upside-down portrait stays off, as
+  /// on iPhone generally.
+  const OrientationLock.packing({super.key, required this.child})
     : orientations = const [
+        DeviceOrientation.portraitUp,
         DeviceOrientation.landscapeLeft,
         DeviceOrientation.landscapeRight,
       ];

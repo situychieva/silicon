@@ -21,7 +21,7 @@ Future<VisionResult<ReceiptRead>> readLocalReceipt({
         .invokeListMethod<Map<Object?, Object?>>('recognize', jpeg)
         .timeout(const Duration(seconds: 15));
     final boxes = result!.map(_TextBox.new).toList();
-    final read = parseReceipt(_rows(boxes), catalog);
+    final read = parseReceiptRows(_rows(boxes), catalog);
     return VisionResult(read, VisionUsage(elapsed: timer.elapsed));
   } on TimeoutException {
     throw const VisionFailure(VisionFailureKind.timeout);
@@ -45,9 +45,8 @@ class _TextBox {
   double get center => (top + bottom) / 2;
   double get height => bottom - top;
 
-  bool get readable =>
-      text.isNotEmpty &&
-      confidence >= .6 &&
+  bool get clear => text.isNotEmpty && confidence >= .6;
+  bool get inside =>
       0 < left &&
       left < right &&
       right < 1 &&
@@ -56,10 +55,28 @@ class _TextBox {
       bottom < 1;
 }
 
+/// Why the recognized text can't be trusted, or null if every piece is clear.
+String? _problem(List<_TextBox> boxes) {
+  String quote(_TextBox box) => box.text.isEmpty
+      ? ''
+      : ' "${box.text.length > 24 ? '${box.text.substring(0, 23)}…' : box.text}"';
+  final blurry = boxes.where((box) => !box.clear).toList();
+  if (blurry.isNotEmpty) {
+    return '${blurry.length == 1 ? 'Some text is' : '${blurry.length} pieces of text are'}'
+        ' blurry${quote(blurry.first)}. Hold the phone steady with more light';
+  }
+  final edge = boxes.where((box) => !box.inside).firstOrNull;
+  if (edge != null) {
+    return 'Text${quote(edge)} touches the edge of the photo. Move the '
+        'receipt fully inside the frame';
+  }
+  return null;
+}
+
 /// OCR can report the quantity column separately, even after all the names.
-/// Join fragments with overlapping baselines. Keep uncertain rows in place
-/// so the parser can distinguish unreadable items from unrelated text.
-List<String?> _rows(List<_TextBox> boxes) {
+/// Keep each problem with its row so unrelated noise doesn't hide an
+/// otherwise readable invoice or obscure the reason an item was rejected.
+List<ReceiptRow> _rows(List<_TextBox> boxes) {
   boxes.sort((a, b) => a.center.compareTo(b.center));
   final rows = <List<_TextBox>>[];
   for (final box in boxes) {
@@ -72,10 +89,11 @@ List<String?> _rows(List<_TextBox> boxes) {
   }
   return [
     for (final row in rows)
-      row.every((box) => box.readable)
-          ? (row..sort((a, b) => a.left.compareTo(b.left)))
-                .map((box) => box.text)
-                .join(' ')
-          : null,
+      (
+        text: (row..sort((a, b) => a.left.compareTo(b.left)))
+            .map((box) => box.text)
+            .join(' '),
+        problem: _problem(row),
+      ),
   ];
 }

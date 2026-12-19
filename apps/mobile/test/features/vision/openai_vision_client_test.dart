@@ -370,11 +370,11 @@ void main() {
 
         for (final index in [1, 3, 5, 6, 9]) {
           rows[index]['confidence'] = .3;
-          expect((await read()).wholeReceiptVisible, isFalse);
+          expect((await read()).problem, contains('blurry'));
           rows[index]['confidence'] = .95;
         }
         rows.add(box('Burger', .36, left: 0));
-        expect((await read()).wholeReceiptVisible, isFalse);
+        expect((await read()).problem, contains('touches the edge'));
         expect(adapter.requests, isEmpty);
       },
     );

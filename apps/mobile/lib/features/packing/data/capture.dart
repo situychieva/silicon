@@ -134,21 +134,33 @@ class ReceiptGate {
 const _screenOrientation = MethodChannel('packcheck/screen_orientation');
 
 /// Turns UIKit's interface orientation into the camera plugin's device
-/// orientation for the same landscape side. They are mirrored: with the
-/// screen in interface `landscapeRight` the top of the phone points left,
-/// which the plugin calls `landscapeLeft` (the sensor's native, unrotated
-/// side).
-DeviceOrientation? cameraSideForInterface(String? interface) =>
+/// orientation for the same screen side. Portrait names match; landscape is
+/// mirrored: with the screen in interface `landscapeRight` the top of the
+/// phone points left, which the plugin calls `landscapeLeft` (the sensor's
+/// native, unrotated side).
+DeviceOrientation? cameraOrientationForInterface(String? interface) =>
     switch (interface) {
+      'portrait' => DeviceOrientation.portraitUp,
+      'portraitUpsideDown' => DeviceOrientation.portraitDown,
       'landscapeRight' => DeviceOrientation.landscapeLeft,
       'landscapeLeft' => DeviceOrientation.landscapeRight,
       _ => null,
     };
 
+/// Width / height of the camera image as it is shown. The plugin reports the
+/// preview size for the sensor's landscape side; frames captured in portrait
+/// are the other way round. Matches the plugin's own `CameraPreview`.
+double shownAspect(CameraValue value) =>
+    switch (value.lockedCaptureOrientation ?? value.deviceOrientation) {
+      DeviceOrientation.portraitUp ||
+      DeviceOrientation.portraitDown => 1 / value.aspectRatio,
+      _ => value.aspectRatio,
+    };
+
 class PhoneCamera {
   final camera = ValueNotifier<CameraController?>(null);
 
-  DeviceOrientation _side = DeviceOrientation.landscapeLeft;
+  DeviceOrientation _side = DeviceOrientation.portraitUp;
   DeviceOrientation? _seen;
 
   int _version = 0;
@@ -180,7 +192,7 @@ class PhoneCamera {
           );
           try {
             await c.initialize();
-            await _lockLandscape(c);
+            await _lockToScreen(c);
             await c.setFlashMode(FlashMode.off);
             if (version == _version) {
               await c.startImageStream((image) {
@@ -196,7 +208,7 @@ class PhoneCamera {
               if (version != _version) return;
               if (c.value.hasError) onError();
               if (c.value.deviceOrientation != _seen) {
-                unawaited(_lockLandscape(c).catchError((Object _) {}));
+                unawaited(_lockToScreen(c).catchError((Object _) {}));
               }
             });
           } catch (_) {
@@ -210,29 +222,40 @@ class PhoneCamera {
     return _queue;
   }
 
+  /// Call when the screen may have rotated. The phone's orientation sensor
+  /// fires before the interface turns, so the side read then can be stale.
+  Future<void> syncOrientation() async {
+    final c = camera.value;
+    if (c == null) return;
+    try {
+      await _lockToScreen(c);
+    } on CameraException {
+      // Disposed while rotating; the next controller locks itself.
+    }
+  }
+
   /// iOS turns camera frames and photos to the phone's physical
-  /// orientation, and treats a phone lying flat, or one still upright when
-  /// packing opens, as portrait: the preview and the frames sent for
-  /// recognition come out sideways. Packing is landscape only, so lock
-  /// capture to the side the phone is turned to (the screen follows it), or
-  /// else to the side the screen is shown in.
-  Future<void> _lockLandscape(CameraController c) async {
+  /// orientation, and treats a phone lying flat as whatever it was last:
+  /// with the screen locked, or with the phone flat, the preview and the
+  /// frames sent for recognition come out sideways. Lock capture to the side
+  /// the screen is shown in, so frames are always upright on screen. If the
+  /// screen can't be read, use the side the phone is turned to when the
+  /// screen can follow it.
+  Future<void> _lockToScreen(CameraController c) async {
     if (!Platform.isIOS) return;
     final physical = _seen = c.value.deviceOrientation;
-    if (physical == DeviceOrientation.landscapeLeft ||
-        physical == DeviceOrientation.landscapeRight) {
-      _side = physical;
-    } else {
-      try {
-        _side =
-            cameraSideForInterface(
-              await _screenOrientation.invokeMethod<String>('get'),
-            ) ??
-            _side;
-      } on PlatformException {
-        // Keep the last known side.
-      }
+    DeviceOrientation? screen;
+    try {
+      screen = cameraOrientationForInterface(
+        await _screenOrientation.invokeMethod<String>('get'),
+      );
+    } on PlatformException {
+      // Fall back below.
     }
+    // The screen never shows upside-down portrait.
+    _side =
+        screen ??
+        (physical == DeviceOrientation.portraitDown ? _side : physical);
     if (c.value.lockedCaptureOrientation != _side) {
       await c.lockCaptureOrientation(_side);
     }

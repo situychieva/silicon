@@ -21,45 +21,56 @@ final _footer = RegExp(
   unicode: true,
 );
 final _separator = RegExp(r'^[-–—=_. ]+$');
-const _incomplete = ReceiptRead(
+ReceiptRead _incomplete(String problem) => ReceiptRead(
   orderNumber: null,
-  lines: [],
+  lines: const [],
   wholeReceiptVisible: false,
+  problem: problem,
 );
 
-typedef _Item = ({String name, int quantity});
+String _quote(String text) =>
+    '"${text.length > 32 ? '${text.substring(0, 31)}…' : text}"';
 
-/// A null row contains a clipped or low-confidence OCR fragment. Never drop
-/// one from the item list, even when the other quantities add up.
-ReceiptRead parseReceipt(List<String?> rows, List<CatalogProduct> catalog) {
+typedef ReceiptRow = ({String text, String? problem});
+
+ReceiptRead parseReceipt(List<String> rows, List<CatalogProduct> catalog) =>
+    parseReceiptRows(rows.map((text) => (text: text, problem: null)), catalog);
+
+ReceiptRead parseReceiptRows(
+  Iterable<ReceiptRow> rows,
+  List<CatalogProduct> catalog,
+) {
   String? number;
-  final body = <String?>[];
+  final body = <ReceiptRow>[];
   for (final row in rows) {
-    final text = row?.trim().replaceAll(RegExp(r'\s+'), ' ');
-    if (text != null && _separator.hasMatch(text)) continue;
-    final header = _order.firstMatch(text ?? '');
+    final text = row.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (row.problem == null && _separator.hasMatch(text)) continue;
+    final header = _order.firstMatch(text);
     if (header != null) {
-      if (number != null) return _incomplete;
+      if (row.problem != null) return _incomplete(row.problem!);
+      if (number != null) {
+        return _incomplete(
+          'Two order numbers in the photo. Scan one receipt at a time',
+        );
+      }
       number = header[1];
     } else if (number != null) {
-      body.add(text);
+      body.add((text: text, problem: row.problem));
     }
   }
-  if (number == null) return _incomplete;
+  if (number == null) {
+    return _incomplete(
+      rows.isEmpty
+          ? 'No text found. Put the receipt inside the frame, in good light and in focus'
+          : 'No order number found. Print it as "Order #1042" and keep it in the frame',
+    );
+  }
 
-  final table = body.indexWhere((row) => _dishHeading.hasMatch(row ?? ''));
-  final items = table < 0
-      ? _ticketItems(body)
-      : _invoiceItems(body.skip(table + 1));
-  if (items == null || items.isEmpty) return _incomplete;
-
-  final products = {for (final p in catalog) p: productLabelKey(p.label)};
-  return ReceiptRead(
-    orderNumber: number,
-    lines: [
-      for (final item in items) _match(item.name, item.quantity, products),
-    ],
-  );
+  final table = body.indexWhere((row) => _dishHeading.hasMatch(row.text));
+  if (table < 0) return _ticket(body, number, catalog);
+  final problem = body[table].problem;
+  if (problem != null) return _incomplete(problem);
+  return _invoice(body.skip(table + 1), number, catalog);
 }
 
 // Russian delivery invoices put customer and dispatch details between the
@@ -82,54 +93,84 @@ final _dishQuantity = RegExp(
 
 /// Each name has its own quantity row. The price columns can be absent for
 /// free items. Only the printed dish count can close this table.
-List<_Item>? _invoiceItems(Iterable<String?> rows) {
-  final items = <_Item>[];
+ReceiptRead _invoice(
+  Iterable<ReceiptRow> rows,
+  String number,
+  List<CatalogProduct> catalog,
+) {
+  final products = {for (final p in catalog) p: productLabelKey(p.label)};
+  final lines = <ReceiptLine>[];
   String? name;
-  var units = 0;
-  var ended = false;
-  for (final text in rows) {
-    // Totals, payment and comments are outside the counted table.
-    if (ended && text == null) continue;
-    if (text == null || _dishHeading.hasMatch(text)) return null;
+  int? expected;
+  for (final (:text, :problem) in rows) {
+    if (expected == null && problem != null) return _incomplete(problem);
     final count = _dishCount.firstMatch(text);
     final quantity = _dishQuantity.firstMatch(text);
-    if (ended) {
+    if (_dishHeading.hasMatch(text)) {
+      return _incomplete(
+        'Two item tables in the photo. Scan one receipt at a time',
+      );
+    }
+    if (expected != null) {
+      // Totals, payment and comments are outside the counted table.
       if (count != null ||
           quantity != null ||
           _prefix.hasMatch(text) ||
           _suffix.hasMatch(text)) {
-        return null;
+        return _incomplete(
+          'Extra items or counts after the dish count. Scan one receipt at a time',
+        );
       }
       continue;
     }
+    if (name != null && quantity == null) {
+      return _incomplete(
+        'No quantity below ${_quote(name)}. Keep both lines in the frame',
+      );
+    }
     if (count != null) {
-      if (name != null || int.tryParse(count[1]!) != units) return null;
-      ended = true;
+      expected = int.tryParse(count[1]!);
+      if (expected == null) return _incomplete('Could not read the dish count');
     } else if (quantity != null) {
+      if (name == null) {
+        return _incomplete('Missing item name above ${_quote(text)}');
+      }
       final value = int.tryParse(quantity[1]!);
-      if (name == null || value == null || value <= 0) return null;
-      items.add((name: name, quantity: value));
-      units += value;
+      if (value == null || value <= 0) {
+        return _incomplete('Unclear quantity for ${_quote(name)}');
+      }
+      lines.add(_match(name, value, products));
       name = null;
     } else {
-      if (name != null || !_letter.hasMatch(text) || _unclear.hasMatch(text)) {
-        return null;
+      if (!_letter.hasMatch(text) || _unclear.hasMatch(text)) {
+        return _incomplete(
+          'Unclear item name ${_quote(text)}. Hold the phone steady',
+        );
       }
       name = text;
     }
   }
-  return ended ? items : null;
+  if (expected == null) {
+    return _incomplete(
+      'Missing dish count. Keep the "Количество блюд" line in the frame',
+    );
+  }
+  return _finish(number, lines, expected);
 }
 
 /// Simple tickets start immediately after the order number. Require a footer
 /// so a photo ending halfway down the list cannot start a smaller order.
-List<_Item>? _ticketItems(List<String?> rows) {
+ReceiptRead _ticket(
+  List<ReceiptRow> rows,
+  String number,
+  List<CatalogProduct> catalog,
+) {
   final items = <String>[];
   int? expected;
   var quantityColumn = false;
   var ended = false;
-  for (final text in rows) {
-    if (text == null) return null;
+  for (final (:text, :problem) in rows) {
+    if (problem != null) return _incomplete(problem);
     if (items.isEmpty && _heading.hasMatch(text)) {
       quantityColumn = true;
       continue;
@@ -139,29 +180,54 @@ List<_Item>? _ticketItems(List<String?> rows) {
     if (count != null) {
       final value = int.tryParse((count[1] ?? count[2])!);
       if (value == null || (expected != null && value != expected)) {
-        return null;
+        return _incomplete('The receipt prints two different item counts');
       }
       expected = value;
       ended = true;
     } else if (_footer.hasMatch(text)) {
       ended = true;
     } else {
-      if (ended) return null;
+      if (ended) {
+        return _incomplete(
+          'Unexpected text ${_quote(text)} after the end line. Keep only one '
+          'receipt in the frame',
+        );
+      }
       items.add(text);
     }
   }
-  if (!ended) return null;
-
-  final lines = <_Item>[];
-  var units = 0;
+  if (!ended) {
+    return _incomplete(
+      'The end of the receipt is missing. Keep the last line ("Items: 5", '
+      'a total, "Thank you" or "End") in the frame',
+    );
+  }
+  final products = {for (final p in catalog) p: productLabelKey(p.label)};
+  final lines = <ReceiptLine>[];
   for (final item in items) {
     final parsed = _item(item, allowBare: quantityColumn || expected != null);
-    if (parsed == null) return null;
-    units += parsed.quantity;
-    lines.add(parsed);
+    if (parsed == null) {
+      return _incomplete(
+        'No quantity on ${_quote(item)}. Print it as "2 x Name" or "Name x2"',
+      );
+    }
+    lines.add(_match(parsed.name, parsed.quantity, products));
   }
-  if (expected != null && units != expected) return null;
-  return lines;
+  return _finish(number, lines, expected);
+}
+
+ReceiptRead _finish(String number, List<ReceiptLine> lines, int? expected) {
+  if (lines.isEmpty) {
+    return _incomplete('No items between the order number and the end line');
+  }
+  final units = lines.fold<int>(0, (sum, line) => sum + line.quantity!);
+  if (expected != null && units != expected) {
+    return _incomplete(
+      'Read $units ${units == 1 ? 'item' : 'items'} but the receipt says '
+      '$expected. A line may be blurry or outside the frame',
+    );
+  }
+  return ReceiptRead(orderNumber: number, lines: lines);
 }
 
 // A bare number could be a price. Only accept it under a quantity heading
@@ -177,7 +243,7 @@ final _unclear = RegExp(
   unicode: true,
 );
 
-_Item? _item(String text, {required bool allowBare}) {
+({String name, int quantity})? _item(String text, {required bool allowBare}) {
   final label = text.replaceFirst(_price, '');
   final prefix = _prefix.firstMatch(label);
   final suffix = _suffix.firstMatch(label);

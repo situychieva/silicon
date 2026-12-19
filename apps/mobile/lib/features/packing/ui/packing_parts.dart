@@ -8,11 +8,17 @@ import '../domain/packing_view.dart';
 export '../../../app/brand_logo.dart'
     show PackLogo, PackLogoBadge, PackLogoMark;
 
-/// The packing design is drawn for an iPhone in landscape (852 × 393 pt).
-/// Sizes on the packing screen are multiplied by this factor so the layout
-/// keeps its proportions on smaller phones, iPads and the simulator.
-double packScaleFor(Size size) =>
-    math.min(size.width / 852, size.height / 393).clamp(0.6, 2.0);
+/// The packing design is drawn for an iPhone in landscape (852 × 393 pt),
+/// and turned for portrait (393 × 852 pt). Sizes on the packing screen are
+/// multiplied by this factor so the layout keeps its proportions on smaller
+/// phones, iPads and the simulator.
+double packScaleFor(Size size) {
+  final (width, height) = isPortrait(size) ? (393, 852) : (852, 393);
+  return math.min(size.width / width, size.height / height).clamp(0.6, 2.0);
+}
+
+/// Packing screens stack their two halves when taller than wide.
+bool isPortrait(Size size) => size.height > size.width;
 
 /// Foreground and accent colors for one packing screen background.
 @immutable
@@ -54,6 +60,14 @@ class PackTone {
     hairline: Color(0x332A1A0B),
   );
 
+  /// A dark card over the full-screen camera.
+  static const overlay = PackTone(
+    background: Color(0xB3000000),
+    foreground: Colors.white,
+    track: Color(0x4DFFFFFF),
+    hairline: Color(0x40FFFFFF),
+  );
+
   static const verified = PackTone(
     background: PackColors.correct,
     foreground: Colors.white,
@@ -83,49 +97,61 @@ class OrderHeader extends StatelessWidget {
       fontWeight: FontWeight.w700,
       letterSpacing: -0.3,
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          height: 52 * s,
-          child: Row(
-            children: [
-              Icon(
-                Icons.receipt_long_outlined,
-                size: 26 * s,
-                color: tone.foreground,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // Too narrow for one line (portrait): the bar goes underneath.
+        final stacked = constraints.maxWidth < 600 * s;
+        final bar = SegmentedProgress(
+          packed: progress.packed,
+          total: progress.expected,
+          fill: tone.foreground,
+          track: tone.track,
+          scale: s,
+          width: stacked ? constraints.maxWidth : null,
+        );
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: 52 * s,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.receipt_long_outlined,
+                    size: 26 * s,
+                    color: tone.foreground,
+                  ),
+                  SizedBox(width: 12 * s),
+                  Expanded(
+                    child: Text(
+                      'Order #${progress.orderNumber}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: style.copyWith(fontSize: 23 * s),
+                    ),
+                  ),
+                  SizedBox(width: 16 * s),
+                  Text(
+                    '${progress.packed}/${progress.expected} packed',
+                    key: const Key('order-progress'),
+                    style: style.copyWith(
+                      fontSize: 21 * s,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  if (!stacked) ...[SizedBox(width: 18 * s), bar],
+                ],
               ),
-              SizedBox(width: 12 * s),
-              Expanded(
-                child: Text(
-                  'Order #${progress.orderNumber}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: style.copyWith(fontSize: 23 * s),
-                ),
+            ),
+            if (stacked)
+              Padding(
+                padding: EdgeInsets.only(bottom: 12 * s),
+                child: Align(alignment: Alignment.centerLeft, child: bar),
               ),
-              SizedBox(width: 16 * s),
-              Text(
-                '${progress.packed}/${progress.expected} packed',
-                key: const Key('order-progress'),
-                style: style.copyWith(
-                  fontSize: 21 * s,
-                  fontFeatures: const [FontFeature.tabularFigures()],
-                ),
-              ),
-              SizedBox(width: 18 * s),
-              SegmentedProgress(
-                packed: progress.packed,
-                total: progress.expected,
-                fill: tone.foreground,
-                track: tone.track,
-                scale: s,
-              ),
-            ],
-          ),
-        ),
-        Container(height: 1, color: tone.hairline),
-      ],
+            Container(height: 1, color: tone.hairline),
+          ],
+        );
+      },
     );
   }
 }
@@ -140,6 +166,7 @@ class SegmentedProgress extends StatelessWidget {
     required this.fill,
     required this.track,
     required this.scale,
+    this.width,
   });
 
   /// Above this many units the bar is continuous.
@@ -151,12 +178,15 @@ class SegmentedProgress extends StatelessWidget {
   final Color track;
   final double scale;
 
+  /// Room for the bar. Defaults to the design's 230 pt.
+  final double? width;
+
   @override
   Widget build(BuildContext context) {
     if (total <= 0) return const SizedBox.shrink();
     final s = scale;
     final height = 8 * s;
-    final budget = 230 * s;
+    final budget = this.width ?? 230 * s;
     final radius = BorderRadius.circular(height);
     if (total > maxSegments) {
       return SizedBox(
