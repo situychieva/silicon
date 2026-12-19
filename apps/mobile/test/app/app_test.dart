@@ -40,15 +40,34 @@ void main() {
 
     await tester.tap(find.byKey(const Key('open-packing')));
     await tester.pumpAndSettle();
-    expect(find.text('REMAINING'), findsOneWidget);
+    expect(find.text('Reading receipt…'), findsOneWidget);
     expect(orientationCalls.last, [
       'DeviceOrientation.landscapeLeft',
       'DeviceOrientation.landscapeRight',
     ]);
 
-    await tester.tap(find.byKey(const Key('exit-packing')));
+    await tester.longPress(find.byKey(const Key('packing-surface')));
     await tester.pumpAndSettle();
     expect(find.text('PackCheck'), findsOneWidget);
     expect(orientationCalls.last, ['DeviceOrientation.portraitUp']);
+  });
+
+  testWidgets('packing demo restarts each time packing mode opens', (
+    tester,
+  ) async {
+    await tester.pumpWidget(const ProviderScope(child: PackCheckApp()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('open-packing')));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(700, 200));
+    await tester.pumpAndSettle();
+    expect(find.text('Reading receipt…'), findsNothing);
+
+    await tester.longPress(find.byKey(const Key('packing-surface')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-packing')));
+    await tester.pumpAndSettle();
+    expect(find.text('Reading receipt…'), findsOneWidget);
   });
 }

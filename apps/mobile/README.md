@@ -49,7 +49,12 @@ lib/
 ├── core/api/       # Dio client, ApiException
 └── features/
     ├── home/       # placeholder, replaced by restaurant setup (PR #3)
-    └── packing/    # landscape placeholder, camera arrives in PR #8
+    └── packing/
+        ├── domain/ # PackingView: one class per packing screen
+        ├── data/   # fake demo script (the 11 slides of PackCheck-Demo.pdf)
+        └── ui/     # scan, checklist, alert, final check and verified screens
 ```
+
+In fake mode, packing mode replays the demo from `PackCheck-Demo.pdf`. Tap the right side of the screen to go forward and the left side to go back. Long-press anywhere to return to the home screen.
 
 Switch between merchant and packing mode with `context.go(...)`, not `push`. Each mode's page locks its orientation when it is built.

@@ -1,0 +1,220 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../../app/theme.dart';
+import '../domain/packing_view.dart';
+import 'bag_camera.dart';
+import 'packing_parts.dart';
+
+/// Order header, bag camera on the left, remaining items on the right.
+class ChecklistScreen extends StatelessWidget {
+  const ChecklistScreen({super.key, required this.view, required this.scale});
+
+  final ChecklistView view;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    return ColoredBox(
+      color: PackColors.surface,
+      child: SafeArea(
+        minimum: EdgeInsets.fromLTRB(32 * s, 16 * s, 32 * s, 12 * s),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            OrderHeader(
+              progress: view.progress,
+              tone: PackTone.light,
+              scale: s,
+            ),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(top: 26 * s, bottom: 14 * s),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(
+                      flex: 51,
+                      child: BagCamera(
+                        packed: view.packedUnits,
+                        inHand: view.inHand,
+                        scale: s,
+                      ),
+                    ),
+                    SizedBox(width: 40 * s),
+                    Expanded(
+                      flex: 49,
+                      child: _RemainingPanel(view: view, scale: s),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Unfinished lines in receipt order. When they don't all fit, the last row
+/// reads "+N more". There is no scrolling: the packer can't touch the phone.
+class _RemainingPanel extends StatelessWidget {
+  const _RemainingPanel({required this.view, required this.scale});
+
+  final ChecklistView view;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    final labelHeight = 36 * s;
+    final captionHeight = 46 * s;
+    final rowHeight = 56 * s;
+    final moreHeight = 40 * s;
+    final remaining = view.remaining;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxHeight - labelHeight - captionHeight;
+        var shown = remaining;
+        var hidden = 0;
+        if (remaining.isNotEmpty && remaining.length * rowHeight > room) {
+          final fit = ((room - moreHeight) / rowHeight).floor().clamp(
+            0,
+            remaining.length - 1,
+          );
+          shown = remaining.take(fit).toList();
+          hidden = remaining.length - fit;
+        }
+
+        return Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: labelHeight,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.checklist_rounded,
+                    size: 24 * s,
+                    color: PackColors.muted,
+                  ),
+                  SizedBox(width: 10 * s),
+                  Text(
+                    'REMAINING',
+                    style: TextStyle(
+                      fontSize: 17 * s,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1.8,
+                      color: PackColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            for (var i = 0; i < shown.length; i++)
+              _LineRow(
+                key: ValueKey(shown[i].lineId),
+                line: shown[i],
+                height: rowHeight,
+                divider: i < shown.length - 1 || hidden > 0,
+                scale: s,
+              ),
+            if (hidden > 0)
+              SizedBox(
+                height: moreHeight,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '+$hidden more',
+                    key: const Key('more-lines'),
+                    style: TextStyle(
+                      fontSize: 21 * s,
+                      fontWeight: FontWeight.w600,
+                      color: PackColors.muted,
+                    ),
+                  ),
+                ),
+              ),
+            SizedBox(
+              height: captionHeight,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  child: Text(
+                    view.caption,
+                    key: ValueKey(view.caption),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 21 * s,
+                      fontWeight: FontWeight.w700,
+                      color: PackColors.caption,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _LineRow extends StatelessWidget {
+  const _LineRow({
+    super.key,
+    required this.line,
+    required this.height,
+    required this.divider,
+    required this.scale,
+  });
+
+  final ChecklistLine line;
+  final double height;
+  final bool divider;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    return Container(
+      height: height,
+      decoration: divider
+          ? const BoxDecoration(
+              border: Border(bottom: BorderSide(color: PackColors.hairline)),
+            )
+          : null,
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              line.product.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 28 * s,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.6,
+                color: PackColors.ink,
+              ),
+            ),
+          ),
+          SizedBox(width: 12 * s),
+          Text(
+            '${line.packed}/${line.expected}',
+            style: TextStyle(
+              fontSize: 26 * s,
+              color: PackColors.muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

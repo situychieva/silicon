@@ -2,7 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/home/home_screen.dart';
-import '../features/packing/packing_screen.dart';
+import '../features/packing/ui/packing_screen.dart';
 import 'orientation_lock.dart';
 
 abstract final class Routes {

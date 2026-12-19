@@ -1,15 +1,35 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Semantic colors from the spec's feedback table.
+/// Colors from the packing design (`PackCheck-Demo.pdf`) and the spec's
+/// feedback table.
 abstract final class PackColors {
-  static const correct = Color(0xFF1FA45B);
-  static const wrong = Color(0xFFD92D20);
-  static const missing = Color(0xFFF79009);
+  /// Brand green of the PackCheck logo.
+  static const brand = Color(0xFF0A7D5E);
+
+  // Feedback screens.
+  static const correct = Color(0xFF00744F);
+  static const wrong = Color(0xFFC4241A);
+  static const missing = Color(0xFFFFBA35);
+  static const onMissing = Color(0xFF2A1A0B);
   static const uncertain = Color(0xFFFDB022);
+
+  // Packing screen surfaces and text.
+  static const surface = Color(0xFFFBFBFB);
+  static const ink = Color(0xFF15181E);
+  static const muted = Color(0xFF6B7079);
+  static const hairline = Color(0xFFD9DADC);
+  static const track = Color(0xFFD0D1D3);
+  static const caption = Color(0xFF1B5FE8);
+
+  // Receipt scanning.
+  static const navy = Color(0xFF18202F);
+  static const onNavyMuted = Color(0xFFC6CDD9);
+  static const scanFrame = Color(0xFF5DEFC0);
+  static const logoOnDark = Color(0xFF7FE0C2);
 }
 
 ThemeData buildTheme() {
-  final scheme = ColorScheme.fromSeed(seedColor: PackColors.correct);
+  final scheme = ColorScheme.fromSeed(seedColor: PackColors.brand);
   return ThemeData(
     colorScheme: scheme,
     filledButtonTheme: FilledButtonThemeData(
