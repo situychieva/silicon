@@ -398,7 +398,13 @@ class PackingSession extends ChangeNotifier {
         case ItemAdded(:final line):
           reminder = null;
           caption = '${line.label} added';
-          feedback(Cue.added, '', at);
+          feedback(
+            Cue.added,
+            line.expected == 1
+                ? line.label
+                : '${line.label}, ${line.packed} of ${line.expected}',
+            at,
+          );
         case ItemRemoved():
           caption = 'Item removed';
         case MissingReminder(:final message):

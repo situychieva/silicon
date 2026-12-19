@@ -26,17 +26,16 @@ void main() {
   late PackingSession session;
   late ScriptedVisionClient client;
   late List<Cue> cues;
+  late List<String> words;
   final jpeg = Uint8List(3);
   const held = FrameReport(itemsInHands: [1], handOverBag: true);
   const unknown = FrameReport(unknownItemInHands: true, handOverBag: true);
   const empty = FrameReport();
   Future<void> start({bool replay = false}) async {
-    session = PackingSession(
-      store,
-      client,
-      (cue, _, _) => cues.add(cue),
-      replay: replay,
-    );
+    session = PackingSession(store, client, (cue, said, _) {
+      cues.add(cue);
+      words.add(said);
+    }, replay: replay);
     await session.load();
   }
 
@@ -63,6 +62,7 @@ void main() {
     ]);
     client = ScriptedVisionClient();
     cues = [];
+    words = [];
     await start();
   });
   tearDown(() async {
@@ -73,6 +73,15 @@ void main() {
   });
 
   const pair = FrameReport(itemsInHands: [1, 1], handOverBag: true);
+  test('each item put in the bag is named with its count', () async {
+    await session.manual('97', {1: 2, 2: 1});
+    words.clear();
+    const away = FrameReport(itemsInHands: [1]);
+    await frames([away, held, held, empty, empty]);
+    await frames([away, held, held, empty, empty]);
+    expect(words, ['Cheeseburger, 1 of 2', 'Cheeseburger, 2 of 2']);
+    expect(cues.where((c) => c == Cue.added), hasLength(2));
+  });
   test('two reported units held together credit two ordered units', () async {
     await session.manual('98', {1: 2});
     await frames([pair, pair, held, held]);
