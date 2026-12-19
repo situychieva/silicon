@@ -107,4 +107,43 @@ void main() {
     final order = check(['#1042', '1 Cheeseburger', '1 item'], used: {'1042'});
     expect((order as OrderRejected).reason, ReceiptRejection.duplicate);
   });
+
+  test('explains why an incomplete receipt was rejected', () {
+    String reason(List<String> rows) => (check(rows) as OrderRejected).detail;
+
+    expect(
+      reason(['Burger House', '1 x Cheeseburger', 'End']),
+      contains('No order number'),
+    );
+    expect(
+      reason(['Order #7', '1 x Cheeseburger']),
+      contains('end of the receipt is missing'),
+    );
+    expect(
+      reason(['Order #7', 'Cheeseburger', 'End']),
+      contains('No quantity on "Cheeseburger"'),
+    );
+    expect(
+      reason(['Order #7', '1 x Cheeseburger', 'Items: 2']),
+      contains('Read 1 item but the receipt says 2'),
+    );
+    expect(
+      reason(['Order #7', 'Order #8', 'End']),
+      contains('Two order numbers'),
+    );
+    expect(reason(['Order #7', 'End']), contains('No items'));
+  });
+
+  test('manual entry rejections ask to enter, not print', () {
+    String reason(String number, Set<String> used) => (validateManualOrder(
+      orderNumber: number,
+      items: [(productId: cheeseburger, quantity: 1)],
+      catalog: demoCatalog,
+      usedNumbers: used,
+    ) as OrderRejected).detail;
+
+    expect(reason('', {}), 'Enter an order number');
+    expect(reason('7', {'7'}), contains('Enter a different number'));
+    expect(reason('7', {'7'}), isNot(contains('Print')));
+  });
 }

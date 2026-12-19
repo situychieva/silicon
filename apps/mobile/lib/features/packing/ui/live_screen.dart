@@ -91,7 +91,9 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _camera.setMode(
       packing: next,
       onImage: _image,
-      onError: () => _session?.pause('Camera unavailable. Check permissions.'),
+      onError: () => _session?.pause(
+        'Camera unavailable. Allow camera access in Settings, then tap Retry',
+      ),
     );
   }
 
@@ -106,7 +108,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
             _lastImage != null &&
             DateTime.now().difference(_lastImage!).inSeconds >= 4 &&
             _session?.reading == false) {
-          _session?.pause('Camera stopped');
+          _session?.pause('Camera stopped sending pictures. Tap Retry');
         }
       });
     }
@@ -156,7 +158,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       }
     } catch (_) {
       if (mounted && token == s.generation) {
-        s.pause('Cannot encode camera frames');
+        s.pause('Could not process camera pictures. Tap Retry');
       }
     } finally {
       _encoding = false;
@@ -235,9 +237,9 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     final status =
         error ??
         switch (view) {
-          ScanView() when !widget.replay => s?.problem ?? 'On-device OCR',
+          ScanView() when !widget.replay => 'On-device OCR',
           _ when !hasKey => 'Manual checks  •  No OpenAI key',
-          _ when s?.problem != null => s!.problem!,
+          _ when s?.problem != null => 'Paused',
           _ when widget.replay => 'REPLAY  •  Select frames in order',
           _ when s?.lagMs == null => 'Live  •  OpenAI',
           _ => 'Live  •  OpenAI  •  ${s!.lagMs} ms',
@@ -311,12 +313,21 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     final scanning =
         error == null && view is! VerifiedView && view is! ChecklistView;
     if (scanning) return _scanScreen(s, close, status, actions);
+    // Shown above both the checklist and an open discrepancy card.
+    final banner = error != null || view is! ChecklistView || s == null
+        ? null
+        : s.problem != null
+        ? '${s.problem!}.'
+        : !hasKey && !widget.replay
+        ? 'No OpenAI key in this build, so items are not counted '
+              'automatically. Use Finish to check by hand.'
+        : null;
     if (_fullCamera &&
         error == null &&
         view is ChecklistView &&
         s != null &&
         s.checks.isEmpty) {
-      return _fullCameraScreen(s, view, close, status, actions);
+      return _fullCameraScreen(s, view, close, status, actions, banner);
     }
     final topBar = Row(
       children: [
@@ -339,6 +350,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         child: Column(
           children: [
             topBar,
+            if (banner != null) _Banner(banner),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) {
@@ -440,9 +452,12 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     List<Widget> actions,
   ) {
     final reading = s?.reading == true;
-    final failed = s?.scanError != null;
+    final paused = s?.problem != null;
+    final failed = s?.scanError != null || paused;
     final canCapture = !widget.replay && s != null && s.canScan;
-    final (title, hint) = widget.replay
+    final (title, hint) = paused
+        ? ('Paused', '${s!.problem!}.')
+        : widget.replay
         ? (
             'Replay order',
             'Enter the order manually, then select recorded frames. Replay does not change saved orders.',
@@ -452,7 +467,13 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         : failed
         ? (
             "Couldn't use this receipt",
-            '${s!.scanError}. Take it away and try again.',
+            '${s!.scanError}.\nTake it away and try again, or tap Manual order.',
+          )
+        : s?.catalog.isEmpty == true
+        ? (
+            'No products yet',
+            'Add products in Restaurant & menu first, so receipt items can be '
+                'matched and recognized while packing.',
           )
         : s?.waitForRemoval == true
         ? ('Next receipt', 'Take the previous receipt away')
@@ -658,6 +679,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     Widget close,
     String status,
     List<Widget> actions,
+    String? banner,
   ) {
     return Scaffold(
       key: const Key('full-camera'),
@@ -714,6 +736,13 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (banner != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: _Banner(banner),
+                      ),
+                      const SizedBox(height: 8),
+                    ],
                     if (reminder != null) ...[
                       ClipRRect(
                         borderRadius: BorderRadius.circular(12),
@@ -912,6 +941,41 @@ class _Badge extends StatelessWidget {
 }
 
 /// Round capture button to the right of the camera, like a camera app.
+/// Why packing is not counting, over the camera preview.
+class _Banner extends StatelessWidget {
+  const _Banner(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: ColoredBox(
+      color: PackColors.wrong,
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                text,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _Shutter extends StatelessWidget {
   const _Shutter({required this.onPressed});
   final VoidCallback onPressed;

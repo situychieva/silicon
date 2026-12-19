@@ -21,7 +21,15 @@ Future<VisionResult<ReceiptRead>> readLocalReceipt({
         .invokeListMethod<Map<Object?, Object?>>('recognize', jpeg)
         .timeout(const Duration(seconds: 15));
     final boxes = result!.map(_TextBox.new).toList();
-    final read = parseReceipt(_rows(boxes), catalog);
+    final problem = _problem(boxes);
+    final read = problem != null
+        ? ReceiptRead(
+            orderNumber: null,
+            lines: const [],
+            wholeReceiptVisible: false,
+            problem: problem,
+          )
+        : parseReceipt(_rows(boxes), catalog);
     return VisionResult(read, VisionUsage(elapsed: timer.elapsed));
   } on TimeoutException {
     throw const VisionFailure(VisionFailureKind.timeout);
@@ -45,16 +53,39 @@ class _TextBox {
   double get center => (top + bottom) / 2;
   double get height => bottom - top;
 
-  // An uncertain fragment must invalidate the scan, never disappear from it.
-  bool get readable =>
-      text.isNotEmpty &&
-      confidence >= .6 &&
+  bool get clear => text.isNotEmpty && confidence >= .6;
+  bool get inside =>
       0 < left &&
       left < right &&
       right < 1 &&
       0 < top &&
       top < bottom &&
       bottom < 1;
+
+  // An uncertain fragment must invalidate the scan, never disappear from it.
+  bool get readable => clear && inside;
+}
+
+/// Why the recognized text can't be trusted, or null if every piece is clear.
+String? _problem(List<_TextBox> boxes) {
+  if (boxes.isEmpty) {
+    return 'No text found. Put the receipt inside the frame, in good light '
+        'and in focus';
+  }
+  String quote(_TextBox box) => box.text.isEmpty
+      ? ''
+      : ' "${box.text.length > 24 ? '${box.text.substring(0, 23)}…' : box.text}"';
+  final blurry = boxes.where((box) => !box.clear).toList();
+  if (blurry.isNotEmpty) {
+    return '${blurry.length == 1 ? 'Some text is' : '${blurry.length} pieces of text are'}'
+        ' blurry${quote(blurry.first)}. Hold the phone steady with more light';
+  }
+  final edge = boxes.where((box) => !box.inside).firstOrNull;
+  if (edge != null) {
+    return 'Text${quote(edge)} touches the edge of the photo. Move the '
+        'receipt fully inside the frame';
+  }
+  return null;
 }
 
 /// OCR can report the quantity column separately, even after all the names.

@@ -21,11 +21,15 @@ final _footer = RegExp(
   unicode: true,
 );
 final _separator = RegExp(r'^[-–—=_. ]+$');
-const _incomplete = ReceiptRead(
+ReceiptRead _incomplete(String problem) => ReceiptRead(
   orderNumber: null,
-  lines: [],
+  lines: const [],
   wholeReceiptVisible: false,
+  problem: problem,
 );
+
+String _quote(String text) =>
+    '"${text.length > 32 ? '${text.substring(0, 31)}…' : text}"';
 
 /// The order number opens the item section. Require a footer so a photo
 /// ending halfway down the item list cannot silently start a smaller order.
@@ -40,7 +44,11 @@ ReceiptRead parseReceipt(List<String> rows, List<CatalogProduct> catalog) {
     if (_separator.hasMatch(text)) continue;
     final header = _order.firstMatch(text);
     if (header != null) {
-      if (number != null) return _incomplete;
+      if (number != null) {
+        return _incomplete(
+          'Two order numbers in the photo. Scan one receipt at a time',
+        );
+      }
       number = header[1];
       continue;
     }
@@ -54,29 +62,59 @@ ReceiptRead parseReceipt(List<String> rows, List<CatalogProduct> catalog) {
     if (count != null) {
       final value = int.tryParse((count[1] ?? count[2])!);
       if (value == null || (expected != null && value != expected)) {
-        return _incomplete;
+        return _incomplete('The receipt prints two different item counts');
       }
       expected = value;
       ended = true;
     } else if (_footer.hasMatch(text)) {
       ended = true;
     } else {
-      if (ended) return _incomplete;
+      if (ended) {
+        return _incomplete(
+          'Unexpected text ${_quote(text)} after the end line. Keep only one '
+          'receipt in the frame',
+        );
+      }
       items.add(text);
     }
   }
-  if (!ended || number == null || items.isEmpty) return _incomplete;
+  if (number == null) {
+    return _incomplete(
+      rows.isEmpty
+          ? 'No text found'
+          : 'No order number found. Print it as "Order #1042" and keep it in '
+                'the frame',
+    );
+  }
+  if (!ended) {
+    return _incomplete(
+      'The end of the receipt is missing. Keep the last line ("Items: 5", '
+      'a total, "Thank you" or "End") in the frame',
+    );
+  }
+  if (items.isEmpty) {
+    return _incomplete('No items between the order number and the end line');
+  }
 
   final products = {for (final p in catalog) p: productLabelKey(p.label)};
   final lines = <ReceiptLine>[];
   var units = 0;
   for (final item in items) {
     final parsed = _item(item, allowBare: quantityColumn || expected != null);
-    if (parsed == null) return _incomplete;
+    if (parsed == null) {
+      return _incomplete(
+        'No quantity on ${_quote(item)}. Print it as "2 x Name" or "Name x2"',
+      );
+    }
     units += parsed.quantity;
     lines.add(_match(parsed.name, parsed.quantity, products));
   }
-  if (expected != null && units != expected) return _incomplete;
+  if (expected != null && units != expected) {
+    return _incomplete(
+      'Read $units ${units == 1 ? 'item' : 'items'} but the receipt says '
+      '$expected. A line may be blurry or outside the frame',
+    );
+  }
   return ReceiptRead(orderNumber: number, lines: lines);
 }
 
