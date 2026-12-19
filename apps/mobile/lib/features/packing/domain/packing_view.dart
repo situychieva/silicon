@@ -16,7 +16,7 @@ final class ScanView extends PackingView {
   /// verified in this session, and changes the copy to "Next order".
   const ScanView.searching({this.afterOrder = false}) : reading = false;
 
-  /// A receipt photo was taken and the vision client is reading it.
+  /// On-device OCR is reading the receipt photo.
   const ScanView.reading() : reading = true, afterOrder = false;
 
   final bool reading;

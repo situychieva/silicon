@@ -1,6 +1,6 @@
 # Packing WebSocket contract
 
-> **Archived design.** v0 uses [direct OpenAI requests](../README.md#vision-client) and a [Dart packing engine](../docs/mobile-plan.md#3-packing-session-and-vision-requests). The WebSocket protocol below is historical.
+> **Archived design.** The [mobile app](../apps/mobile/README.md) runs OCR and packing checks locally. This protocol is historical.
 
 Endpoint: `ws://<host>/ws/packing/{session_id}`
 

@@ -13,9 +13,11 @@ class ChecklistScreen extends StatelessWidget {
     required this.scale,
     this.preview,
     this.photos,
+    this.onPacked,
   });
   final Widget? preview;
   final Map<int, Widget>? photos;
+  final ValueChanged<int>? onPacked;
 
   final ChecklistView view;
   final double scale;
@@ -58,6 +60,7 @@ class ChecklistScreen extends StatelessWidget {
                         view: view,
                         scale: s,
                         photos: photos,
+                        onPacked: onPacked,
                       ),
                     ),
                   ],
@@ -72,10 +75,16 @@ class ChecklistScreen extends StatelessWidget {
 }
 
 /// Unfinished lines in receipt order. When they don't all fit, the last row
-/// reads "+N more". There is no scrolling: the packer can't touch the phone.
+/// reads "+N more". Confirming items makes room for the next lines.
 class _RemainingPanel extends StatelessWidget {
-  const _RemainingPanel({required this.view, required this.scale, this.photos});
+  const _RemainingPanel({
+    required this.view,
+    required this.scale,
+    this.photos,
+    this.onPacked,
+  });
   final Map<int, Widget>? photos;
+  final ValueChanged<int>? onPacked;
 
   final ChecklistView view;
   final double scale;
@@ -134,6 +143,7 @@ class _RemainingPanel extends StatelessWidget {
                 key: ValueKey(shown[i].lineId),
                 line: shown[i],
                 photo: photos?[shown[i].lineId],
+                onPacked: onPacked,
                 height: rowHeight,
                 divider: i < shown.length - 1 || hidden > 0,
                 scale: s,
@@ -186,12 +196,14 @@ class _LineRow extends StatelessWidget {
     super.key,
     required this.line,
     this.photo,
+    this.onPacked,
     required this.height,
     required this.divider,
     required this.scale,
   });
 
   final Widget? photo;
+  final ValueChanged<int>? onPacked;
   final ChecklistLine line;
   final double height;
   final bool divider;
@@ -200,7 +212,7 @@ class _LineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = scale;
-    return Container(
+    final row = Container(
       height: height,
       decoration: divider
           ? const BoxDecoration(
@@ -236,8 +248,17 @@ class _LineRow extends StatelessWidget {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+          if (onPacked != null) ...[
+            SizedBox(width: 10 * s),
+            Icon(Icons.add_task, color: PackColors.brand, size: 24 * s),
+          ],
         ],
       ),
+    );
+    if (onPacked == null) return row;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(onTap: () => onPacked!(line.lineId), child: row),
     );
   }
 }

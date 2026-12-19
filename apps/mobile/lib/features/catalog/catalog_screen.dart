@@ -6,10 +6,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../packing/data/packing_store.dart';
-import '../vision/application/vision_providers.dart';
-import '../vision/domain/vision_client.dart';
+import '../vision/data/local_ocr.dart';
 import 'add_product_dialog.dart';
 import 'catalog.dart';
+import 'local_menu_reader.dart';
 
 class CatalogScreen extends ConsumerStatefulWidget {
   const CatalogScreen({super.key});
@@ -54,8 +54,9 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
     });
     try {
       await action();
-    } on VisionFailure catch (e) {
-      _error = 'Menu read failed (${e.kind.name}). Your pages are still here.';
+    } on OcrFailure {
+      _error =
+          'Could not read the menu on this device. Your pages are still here.';
     } on FormatException catch (e) {
       _error = e.message;
     } on StateError {
@@ -95,13 +96,8 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
   });
 
   Future<void> _import() => _run(() async {
-    final drafts = await ref
-        .read(visionClientProvider)
-        .extractMenu(images: List.of(_pages));
-    if (drafts.value.isEmpty) {
-      throw const FormatException('No products found. Retake or add pages.');
-    }
-    mergeMenu(_items, drafts.value);
+    final drafts = await readLocalMenu(_pages);
+    mergeMenu(_items, drafts);
     _pages.clear();
   });
 
@@ -177,7 +173,6 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final keyReady = ref.watch(apiKeyProvider).hasKey;
     final groups = <String, List<Product>>{};
     for (final p in _items) {
       (groups[p.category ?? 'Other'] ??= []).add(p);
@@ -224,10 +219,9 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                     'Import menu',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  if (!keyReady)
-                    const Text(
-                      'This build has no OpenAI key. Rebuild with dart_defines.local.json to import.',
-                    ),
+                  const Text(
+                    'Use one product per line. Review each scanned product before saving.',
+                  ),
                   Wrap(
                     spacing: 10,
                     children: [
@@ -278,12 +272,8 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                       ),
                     ),
                     FilledButton(
-                      onPressed: keyReady ? _import : null,
-                      child: Text(
-                        _busy
-                            ? 'Processing…'
-                            : 'Read ${_pages.length} pages with OpenAI',
-                      ),
+                      onPressed: _busy ? null : _import,
+                      child: Text(_busy ? 'Processing…' : 'Read on device'),
                     ),
                   ],
                   const Divider(height: 32),

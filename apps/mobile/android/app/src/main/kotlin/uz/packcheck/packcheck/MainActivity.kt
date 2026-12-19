@@ -17,7 +17,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         MethodChannel(
-            messenger, "packcheck/receipt_ocr", StandardMethodCodec.INSTANCE,
+            messenger, "packcheck/text_ocr", StandardMethodCodec.INSTANCE,
             messenger.makeBackgroundTaskQueue()
         ).setMethodCallHandler { call, result ->
             if (call.method != "recognize") {
@@ -25,7 +25,7 @@ class MainActivity : FlutterActivity() {
                 return@setMethodCallHandler
             }
             try {
-                result.success(recognizeReceipt(call.arguments as ByteArray))
+                result.success(recognizeText(call.arguments as ByteArray))
             } catch (_: Exception) {
                 result.error("recognition", null, null)
             }
@@ -33,7 +33,7 @@ class MainActivity : FlutterActivity() {
     }
 
     // Runs on the serial background queue, including JPEG decode and inference.
-    private fun recognizeReceipt(bytes: ByteArray): List<Map<String, Any>> {
+    private fun recognizeText(bytes: ByteArray): List<Map<String, Any>> {
         val exif = ExifInterface(ByteArrayInputStream(bytes))
         val rotation = when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90

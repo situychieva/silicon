@@ -7,7 +7,6 @@ import 'package:image_picker_platform_interface/image_picker_platform_interface.
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:packcheck/app/app.dart';
-import 'package:packcheck/app/env.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -20,14 +19,29 @@ class _Picker extends ImagePickerPlatform {
     required ImageSource source,
     ImagePickerOptions options = const ImagePickerOptions(),
   }) async => photo;
+
+  @override
+  Future<List<XFile>> getMultiImageWithOptions({
+    MultiImagePickerOptions options = const MultiImagePickerOptions(),
+  }) async => [photo, photo];
 }
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('No-key manual order, confirmation and history', (tester) async {
+  testWidgets('Local menu import, packing, replay and history', (tester) async {
     final root = await Directory.systemTemp.createTemp('manual_order');
     addTearDown(() => root.delete(recursive: true));
-    final jpeg = img.encodeJpg(img.Image(width: 32, height: 32));
+    final label = img.Image(width: 900, height: 300);
+    img.fill(label, color: img.ColorRgb8(255, 255, 255));
+    img.drawString(
+      label,
+      'Test burger',
+      font: img.arial48,
+      x: 180,
+      y: 110,
+      color: img.ColorRgb8(0, 0, 0),
+    );
+    final jpeg = img.encodeJpg(label);
     final file = await File('${root.path}/burger.jpg').writeAsBytes(jpeg);
     final original = ImagePickerPlatform.instance;
     ImagePickerPlatform.instance = _Picker(XFile(file.path));
@@ -41,12 +55,7 @@ void main() {
     expect(await store.products(), isEmpty);
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [
-          envProvider.overrideWithValue(
-            Env(apiBaseUrl: Uri.parse('http://localhost:8000')),
-          ),
-          storeProvider.overrideWith((ref) async => store),
-        ],
+        overrides: [storeProvider.overrideWith((ref) async => store)],
         child: const PackCheckApp(),
       ),
     );
@@ -86,6 +95,12 @@ void main() {
     await tester.enterText(find.byType(TextFormField).first, 'Test burger');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tap('Apply');
+    // Two pages with the same name merge into the existing local product.
+    await tap('Gallery');
+    await tap('Read on device');
+    await waitFor('Check the scanned name, size and price');
+    await tap('Test burger');
+    await tap('Apply');
     await tap('Save');
     await tap('Start packing');
     expect(await store.merchant(), 'Test kitchen');
@@ -100,14 +115,31 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.add).first);
+    await tester.tap(find.byIcon(Icons.add).first);
     await tap('Start order');
     await waitFor('REMAINING');
+    await tap('Test burger');
+    await waitFor('1/2 packed');
     await tap('Finish');
     await tap('Test burger');
     await waitFor('Order verified');
     await tester.tap(find.byIcon(Icons.close));
+
+    await tap('Replay packing photos');
+    await tap('Manual order');
+    await tester.enterText(find.byType(TextField), '1043');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.add).first);
+    await tap('Start order');
+    await tap('Select photos');
+    await waitFor('Label matches Test burger');
+    expect(find.text('0/1 packed'), findsOneWidget);
+    await tap('Test burger');
+    await waitFor('Order verified');
+    await tester.tap(find.byIcon(Icons.close));
     await tap('Order history');
-    await waitFor('Order #1042  ·  1 item');
-    expect((await store.orders(active: false)).single.snapshot.packedUnits, 1);
+    await waitFor('Order #1042  ·  2 items');
+    expect((await store.orders(active: false)).single.snapshot.packedUnits, 2);
   });
 }

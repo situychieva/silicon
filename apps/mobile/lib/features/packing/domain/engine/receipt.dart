@@ -1,6 +1,6 @@
 import 'order.dart';
 
-/// How the vision client matched one printed receipt line to the catalog.
+/// How the local parser matched one printed receipt line to the catalog.
 enum ReceiptLineMatch {
   /// Exactly one catalog product and variant.
   catalog,
@@ -36,7 +36,7 @@ class ReceiptLine {
   final int? productId;
 }
 
-/// The `receipt` vision operation's result, before validation.
+/// The parsed receipt before validation.
 class ReceiptRead {
   const ReceiptRead({
     required this.orderNumber,
@@ -126,7 +126,7 @@ ReceiptCheck validateReceipt(
           'Unclear product or variant for ${line.printedName}',
         );
       case ReceiptLineMatch.catalog:
-        // An invalid model-supplied ID is never proof the item is absent.
+        // An invalid ID is never proof the item is absent.
         if (line.productId == null || !catalog.containsKey(line.productId)) {
           return OrderRejected(
             ReceiptRejection.unmatched,

@@ -1,6 +1,6 @@
 # Packaging recognition benchmarks · 19 December 2026
 
-For the [mobile trial](../mobile-plan.md#7-on-device-catalog-matching), try **MobileCLIP-S0 with one clear packaging photo per variant**. Compare the original alone, the original plus four zoom levels, and the original plus all 20 variations. Keep Terra responsible for live observations while measuring local suggestions.
+For the [mobile trial](../mobile-plan.md#7-on-device-catalog-matching), try **MobileCLIP-S0 with one clear packaging photo per variant**. Compare the original alone, the original plus four zoom levels, and the original plus all 20 variations. Keep packer confirmation in place while measuring local suggestions.
 
 ## Model comparison
 

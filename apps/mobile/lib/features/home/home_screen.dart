@@ -69,7 +69,7 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Receipts are read on this device. Packing frames and menu scans go to OpenAI.',
+                'Receipts, menus and package labels are read on this device. Confirm each item as you pack.',
                 key: const Key('env-label'),
                 style: text.bodySmall,
                 textAlign: TextAlign.center,

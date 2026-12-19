@@ -4,7 +4,7 @@
 /// `features/packing/domain/`.
 library;
 
-/// A catalog product as the engine and the vision prompts see it.
+/// A catalog product used for local matching and packing.
 class CatalogProduct {
   const CatalogProduct({required this.id, required this.name, this.variant});
 

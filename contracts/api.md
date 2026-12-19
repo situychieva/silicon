@@ -1,6 +1,6 @@
 # REST API contract
 
-> **Archived design.** This draft describes the former full backend. For v0 use the [direct vision client](../README.md#vision-client) and [local session flow](../docs/mobile-plan.md#3-packing-session-and-vision-requests).
+> **Archived design.** The [mobile app](../apps/mobile/README.md) runs OCR and packing checks locally. This protocol is historical.
 
 ## Conventions
 

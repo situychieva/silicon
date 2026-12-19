@@ -12,7 +12,6 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../../../app/router.dart';
 import '../../../app/theme.dart';
 import '../../catalog/catalog.dart';
-import '../../vision/application/vision_providers.dart';
 import '../application/providers.dart';
 import '../application/session.dart';
 import '../data/capture.dart';
@@ -98,22 +97,13 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       });
     }
     final enabled =
-        s != null &&
-        s.running &&
-        !widget.replay &&
-        !_dialog &&
-        _foreground &&
-        (!s.active || ref.read(apiKeyProvider).hasKey);
+        s != null && s.running && !widget.replay && !_dialog && _foreground;
     _mode(enabled ? s.active : null);
   }
 
   void _image(CameraImage image, CameraController camera) async {
     final s = _session!;
-    if (!mounted ||
-        !s.running ||
-        _dialog ||
-        _packing != s.active ||
-        (s.active && !ref.read(apiKeyProvider).hasKey)) {
+    if (!mounted || !s.running || _dialog || _packing != s.active) {
       return;
     }
     final now = _lastImage = DateTime.now();
@@ -181,15 +171,14 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       setState(() => _playing = true);
       final token = s.generation;
       for (final file in files) {
-        while (mounted && s.generation == token && !s.canAnalyze) {
-          await Future<void>.delayed(const Duration(milliseconds: 50));
-        }
-        if (!mounted || s.generation != token) break;
+        if (!mounted || s.generation != token || !s.canAnalyze) break;
         final jpeg = await compute(_resize, await file.readAsBytes());
         if (!mounted || s.generation != token) break;
         setState(() => _replayImage = jpeg);
-        unawaited(s.frame(jpeg, DateTime.now()));
-        await Future<void>.delayed(const Duration(milliseconds: 500));
+        await Future.wait([
+          s.frame(jpeg, DateTime.now()),
+          Future<void>.delayed(const Duration(milliseconds: 500)),
+        ]);
       }
     } catch (_) {
       if (mounted) s.pause('Could not read replay photos');
@@ -210,23 +199,19 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final s = _session = ref.watch(sessionProvider(widget.replay));
-    final hasKey = ref.watch(apiKeyProvider).hasKey;
     final failed = ref.watch(storeProvider).hasError;
     final view = widget.replay
         ? s?.view ?? const ScanView.searching()
         : ref.watch(packingViewProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
     final error = failed ? 'Local storage unavailable' : s?.storageError;
-    final localScan = !widget.replay && view is ScanView;
     final status =
         error ??
+        s?.problem ??
         switch (view) {
-          ScanView() when !widget.replay => s?.problem ?? 'On-device OCR',
-          _ when !hasKey => 'Manual checks  •  No OpenAI key',
-          _ when s?.problem != null => s!.problem!,
-          _ when widget.replay => 'REPLAY  •  Select frames in order',
-          _ when s?.lagMs == null => 'Live  •  OpenAI',
-          _ => 'Live  •  OpenAI  •  ${s!.lagMs} ms',
+          _ when widget.replay => 'REPLAY  •  On-device OCR',
+          ChecklistView() => 'Live  •  Tap each packed item',
+          _ => 'On-device OCR',
         };
     final close = IconButton(
       tooltip: 'Home',
@@ -239,7 +224,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     );
     final actions = <Widget>[
       if (s != null && s.ready && error == null) ...[
-        if (s.problem != null && (localScan || hasKey))
+        if (s.problem != null)
           TextButton(
             onPressed: s.resume,
             child: const Text(
@@ -247,7 +232,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
               style: TextStyle(color: PackColors.scanFrame),
             ),
           ),
-        if (widget.replay && s.active && hasKey && s.running)
+        if (widget.replay && s.active && s.running && s.checks.isEmpty)
           TextButton(
             onPressed: _playing ? null : () => _replay(s),
             child: Text(
@@ -332,6 +317,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                     return ChecklistScreen(
                       view: view,
                       scale: scale,
+                      onPacked: s.markPacked,
                       photos: {
                         for (final l in s.lines)
                           l.lineId: refs[l.productId] == null

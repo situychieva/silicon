@@ -16,11 +16,11 @@ import Vision
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     let messenger = engineBridge.applicationRegistrar.messenger()
-    let receiptChannel = FlutterMethodChannel(
-      name: "packcheck/receipt_ocr", binaryMessenger: messenger,
+    let textChannel = FlutterMethodChannel(
+      name: "packcheck/text_ocr", binaryMessenger: messenger,
       codec: FlutterStandardMethodCodec.sharedInstance(),
       taskQueue: messenger.makeBackgroundTaskQueue?())
-    receiptChannel.setMethodCallHandler { call, result in
+    textChannel.setMethodCallHandler { call, result in
       guard call.method == "recognize" else {
         result(FlutterMethodNotImplemented)
         return
