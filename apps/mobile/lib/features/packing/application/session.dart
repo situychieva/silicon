@@ -194,7 +194,7 @@ class PackingSession extends ChangeNotifier {
         validateReceipt(result.value, catalog: catalog, usedNumbers: _used),
       );
     } catch (e) {
-      if (token == generation) pause(_error(e));
+      if (token == generation) pause(_error(e, receipt: true));
     }
   }
 
@@ -255,9 +255,43 @@ class PackingSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  String _error(Object e) => e is VisionFailure
-      ? 'Recognition paused · ${e.kind.name}'
-      : 'Camera or image unavailable';
+  /// What went wrong, in words the packer can act on.
+  String _error(Object e, {bool receipt = false}) {
+    if (e is! VisionFailure) {
+      return receipt
+          ? 'Could not take the receipt photo. Check camera access in '
+                'Settings, then tap Retry'
+          : 'Camera or image unavailable. Tap Retry';
+    }
+    if (receipt) {
+      return switch (e.kind) {
+        VisionFailureKind.timeout =>
+          'Reading the receipt took too long. Tap Retry',
+        _ => 'Text recognition failed on this photo. Tap Retry',
+      };
+    }
+    return switch (e.kind) {
+      VisionFailureKind.missingKey =>
+        'No OpenAI key in this build, so items are not counted '
+            'automatically. Use Finish to check by hand',
+      VisionFailureKind.rejectedKey =>
+        'OpenAI rejected the key (expired, revoked or out of credit). '
+            'Install a build with a new key',
+      VisionFailureKind.rateLimited =>
+        'OpenAI rate limit or quota reached. Wait a minute, then tap Retry',
+      VisionFailureKind.timeout =>
+        'OpenAI did not answer in time. Check the internet, then tap Retry',
+      VisionFailureKind.network =>
+        'No connection to OpenAI. Check Wi-Fi or mobile data, then tap Retry',
+      VisionFailureKind.refused =>
+        'OpenAI refused to check this frame. Tap Retry',
+      VisionFailureKind.invalidOutput =>
+        'OpenAI sent an answer the app could not use. Tap Retry',
+      VisionFailureKind.server =>
+        'OpenAI server error${e.statusCode == null ? '' : ' (HTTP ${e.statusCode})'}. '
+            'Tap Retry in a moment',
+    };
+  }
 
   Future<void> frame(Uint8List jpeg, DateTime at) async {
     if (!canAnalyze) return;
