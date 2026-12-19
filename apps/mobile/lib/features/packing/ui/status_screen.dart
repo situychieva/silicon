@@ -119,69 +119,92 @@ class StatusScreen extends StatelessWidget {
           children: [
             OrderHeader(progress: progress, tone: tone, scale: s),
             Expanded(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: ConstrainedBox(
-                        // Two big lines, like the design, rather than one
-                        // long one.
-                        constraints: BoxConstraints(maxWidth: 440 * s),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.start,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final portrait = isPortrait(constraints.biggest);
+                  final text = ConstrainedBox(
+                    // Two big lines, like the design, rather than one long
+                    // one.
+                    constraints: BoxConstraints(maxWidth: 440 * s),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              children: [
-                                Icon(labelIcon, size: 24 * s, color: fg),
-                                SizedBox(width: 10 * s),
-                                Flexible(
-                                  child: Text(
-                                    label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 17 * s,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 1.6,
-                                      color: fg,
-                                    ),
-                                  ),
+                            Icon(labelIcon, size: 24 * s, color: fg),
+                            SizedBox(width: 10 * s),
+                            Flexible(
+                              child: Text(
+                                label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 17 * s,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.6,
+                                  color: fg,
                                 ),
-                              ],
-                            ),
-                            SizedBox(height: 6 * s),
-                            FitText(
-                              title,
-                              minFontSize: 32 * s,
-                              style: TextStyle(
-                                fontSize: 76 * s,
-                                fontWeight: FontWeight.w800,
-                                height: 1.02,
-                                letterSpacing: -2,
-                                color: fg,
                               ),
-                            ),
-                            SizedBox(height: 14 * s),
-                            Text(
-                              subtitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(fontSize: 24 * s, color: fg),
                             ),
                           ],
                         ),
-                      ),
+                        SizedBox(height: 6 * s),
+                        FitText(
+                          title,
+                          minFontSize: 32 * s,
+                          maxLines: portrait ? 3 : 2,
+                          style: TextStyle(
+                            fontSize: 76 * s,
+                            fontWeight: FontWeight.w800,
+                            height: 1.02,
+                            letterSpacing: -2,
+                            color: fg,
+                          ),
+                        ),
+                        SizedBox(height: 14 * s),
+                        Text(
+                          subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 24 * s, color: fg),
+                        ),
+                      ],
                     ),
-                  ),
-                  SizedBox(width: 24 * s),
-                  SizedBox(
-                    width: 220 * s,
-                    child: Center(child: visual),
-                  ),
-                ],
+                  );
+                  if (portrait) {
+                    // Picture on top, words underneath.
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: visual,
+                          ),
+                        ),
+                        SizedBox(height: 16 * s),
+                        Align(alignment: Alignment.centerLeft, child: text),
+                        SizedBox(height: 24 * s),
+                      ],
+                    );
+                  }
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: text,
+                        ),
+                      ),
+                      SizedBox(width: 24 * s),
+                      SizedBox(
+                        width: 220 * s,
+                        child: Center(child: visual),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ],
