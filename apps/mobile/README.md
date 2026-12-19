@@ -21,7 +21,7 @@ A bad value fails at launch. The app never silently falls back to fake data. Run
 
 ### Live rehearsal
 
-1. Open **Restaurant & menu**. Enter a name. The seed contains six restaurant products and twelve grocery examples. Take clear packaging photos for the restaurant items and remove any unwanted demo products. Every sampled frame includes the full catalog and available compact references.
+1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter a product name and take or choose a clear packaging photo. Tap **Apply**, then **Save**. The restaurant name is optional. Every sampled frame includes the full catalog and available compact references.
 2. For AI import, enter the temporary key first. Select menu screenshots or photograph pages, then read them together. Check flagged prices and variants. **Save** commits the reviewed inventory. Finish an active order before editing the catalog.
 3. Open **Start packing** in landscape. Center a light printed receipt in the guide. Automatic capture uses a local brightness, print and motion heuristic. Use **Capture now** if it misses. Remove and reposition a rejected receipt or choose **Manual order**.
 4. During packing, preview samples are taken at about 4 fps. Every other sample is encoded off the UI thread at up to 960 px and sent for analysis. The header shows capture-to-ordered-result latency. The debug console reports speech latency and token counts. A five-second delay pauses recognition. Check the bag before retrying.
@@ -94,7 +94,7 @@ One rule is narrower than README §6: a packed item counts as **removed** only w
 Home → **On-device matching (test)** runs [mobile plan item 16](../../docs/mobile-plan.md#7-on-device-catalog-matching) on iOS and Android. Its results go only to the screen and a log file. They never change an order.
 
 1. **Model.** Run `tool/fetch_model.sh` before building to bundle the model (the `.onnx` file is git-ignored). Without it, tap *Download model*. This fetches the MobileCLIP-S0 image encoder (ONNX, fp32, 45.5 MB) from Hugging Face. The URL is pinned to a commit and the file is checked by SHA-256. To work offline, copy `mobileclip_s0_vision_fp32.onnx` into the app's Documents folder (Finder → iPhone → Files) and reopen the lab. *CPU* and *Accelerated* (Core ML on iOS, XNNPACK on Android) each get their own index.
-2. **Packaging photos.** On first launch the lab loads a 12-product demo catalog (`assets/demo_catalog/`, MIT-licensed Grocery Store Dataset photos) and builds its index. *Load demo catalog* restores it. Add your own with one clear photo per variant on a plain background.
+2. **Packaging photos.** The lab has a separate catalog that starts empty. Tap **Add** and provide a name and one clear photo on a plain background for each product.
 3. **Build index.** Each photo becomes the central 60% view plus 20 deterministic variations (rotation, shift, zoom, tilt, appearance). Each view is encoded as one 512-value vector. Only the vectors are stored, one file per merchant, encoder and preprocessing version. A rebuild re-encodes only changed photos.
 4. **Test.**
    - *Photos* runs frames exported from recorded clips.

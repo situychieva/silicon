@@ -19,6 +19,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   sqfliteFfiInit();
+  late Directory root;
   late PackingStore store;
   late PackingSession session;
   late ScriptedVisionClient client;
@@ -46,11 +47,18 @@ void main() {
   }
 
   setUp(() async {
+    root = await Directory.systemTemp.createTemp('packing_session');
     store = await PackingStore.open(
       databaseFactoryFfi,
       inMemoryDatabasePath,
-      Directory.systemTemp,
+      root,
     );
+    await File('${root.path}/burger.jpg')
+        .writeAsBytes(img.encodeJpg(img.Image(width: 32, height: 32)));
+    await store.saveCatalog('Cafe', [
+      Product(name: 'Cheeseburger', photo: 'burger.jpg'),
+      Product(name: 'French fries'),
+    ]);
     client = ScriptedVisionClient();
     cues = [];
     await start();
@@ -59,6 +67,7 @@ void main() {
     session.dispose();
     await session.saved;
     await store.db.close();
+    await root.delete(recursive: true);
   });
 
   const pair = FrameReport(itemsInHands: [1, 1], handOverBag: true);
@@ -154,10 +163,9 @@ void main() {
         session.scan(() async => jpeg),
       ]);
       expect(client.calls['receipt'], 1);
-      expect(
-        session.references.where((r) => r.packagingJpeg != null),
-        hasLength(12),
-      );
+      expect(session.references, hasLength(2));
+      expect(session.references.first.packagingJpeg, isNotEmpty);
+      expect(session.references.last.packagingJpeg, isNull);
       expect(cues, [Cue.speech]);
       await frames([held, held, empty, empty]);
       expect(session.view, isA<VerifiedView>());

@@ -4,7 +4,7 @@ AI-powered delivery packing assistant. A packer wears an iPhone on a neck mount 
 
 **v0 is a private demo on one team-owned iPhone.** Flutter owns the catalog, packing session and verification. Its [vision client](#vision-client) calls OpenAI directly using a temporary key entered at runtime. Live recognition needs internet. There is no PackCheck infrastructure to deploy. Keep this build on the demo phone.
 
-This is the 24-hour build plan. Prove hands-free packing with a seeded catalog first, then add menu import. The current [mobile scaffold](apps/mobile/README.md) runs a scripted preview.
+This is the 24-hour build plan. Prove hands-free packing with a manually entered catalog first, then add menu import. The current [mobile scaffold](apps/mobile/README.md) runs a scripted preview.
 
 ## Contents
 
@@ -46,11 +46,11 @@ This flow is the definition of done for P0. The printed receipt can include cata
 
 For a different receipt, use a catalog product outside the order for the wrong-item alert and leave one ordered item until after the pause. A clean run goes from receipt to verification without touching the phone. The target is 9 clean runs in 10 rehearsals with the full demo catalog.
 
-**Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the seed. The checklist still starts at 0/5. Pack the bottle with the label visible for the [AI fallback](#off-catalog-items-p0). Repeat with a fresh order number and the size covered. The app should ask the packer to check the size before verifying.
+**Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the catalog. The checklist still starts at 0/5. Pack the bottle with the label visible for the [AI fallback](#off-catalog-items-p0). Repeat with a fresh order number and the size covered. The app should ask the packer to check the size before verifying.
 
 The pitch has three parts:
 
-1. **Set up a restaurant** from delivery-app screenshots, in under a minute. If menu import is not ready by the freeze, we start from a pre-loaded catalog and say so.
+1. **Set up a restaurant** from delivery-app screenshots, in under a minute. If menu import is not ready by the freeze, we enter the products by hand in advance and say so.
 2. **Pack an order** with the script above.
 3. **Why it matters**, in [section 13](#13-pitch).
 
@@ -68,7 +68,7 @@ The pitch has three parts:
 6. The order verifies itself when complete. Finish and manual confirmation are the escape hatch when a recognition is missed (item 12).
 7. A recorded backup video of the full script.
 
-For P0, bundle a local JSON catalog and packaging photos with the app. Adding a product to the seed makes it available for receipt matching, manual entry and recognition without code changes. Menu import can wait until P1.
+The local catalog starts empty. In **Restaurant & menu**, add each product with a name and a packaging photo. Save the catalog to make the products available for receipt matching, manual entry and recognition.
 
 ### P1: in this order, after the P0 script runs clean
 
@@ -102,7 +102,7 @@ For P0, bundle a local JSON catalog and packaging photos with the app. Adding a 
 
 | Hours | Mobile UI and camera | AI and vision client | Dart engine and storage | Done when |
 |---|---|---|---|---|
-| 0–2 | Add private key entry. Test capture, frame sampling and a spoken alert (items 1, 2). Record chest-height clips. | Set up the [demo key](#private-demo-key), connect the direct client and time receipt and frame requests from the iPhone. | Seed catalog, agree on Dart observation types, prepare scripted inputs and clip replay. | The demo receipt is legible from the mount and the go/no-go below is answered |
+| 0–2 | Add private key entry. Test capture, frame sampling and a spoken alert (items 1, 2). Record chest-height clips. | Set up the [demo key](#private-demo-key), connect the direct client and time receipt and frame requests from the iPhone. | Add the rehearsal products, agree on Dart observation types, prepare scripted inputs and clip replay. | The demo receipt is legible from the mount and the go/no-go below is answered |
 | 2–5 | Automatic receipt capture, spoken start, frame requests and checklist (items 8, 9, 10) | Separate off-catalog lines from ambiguous reads. Test the frame prompt with packaging photos. | Validate receipts, prevent duplicate starts, count in Dart and persist the session in SQLite. | A printed receipt starts the order and a live pickup ticks a line |
 | 5–11 | Rescan, manual entry, alerts, line confirmation, verification and reset (items 8, 11, 12) | Compare Terra and Sol on off-catalog clips. Tune on live runs and save failures for replay. | Handle two-frame checks, corrections, idle reminders, removal, blocked views, recovery and reset. | Five clean wearable runs, the first backup video and both outcomes of #1044 rehearsed |
 | 11–15 | Restaurant setup, menu batch, review, packaging photos (items 3 to 7, trimmed as in [section 8](#8-menu-import)) | Menu extraction prompt and schema. | Save reviewed catalog and photo references locally. | A receipt starts an order against the imported catalog |
@@ -323,7 +323,7 @@ At chest height a 960-pixel packing frame covers about 80 cm of counter, leaving
 
 ### Flow
 
-1. Enter the restaurant name.
+1. Open **Restaurant & menu**. The restaurant name is optional.
 2. Pick screenshots from the gallery, photograph printed pages, or both. The app re-encodes to JPEG and caps the long edge at about 2,000 px.
 3. Send the batch in one vision request. Show `PROCESSING` while it runs and open `REVIEW` with the deduplicated product list. Keep the selected images available for retry if it fails.
 4. Rename, correct prices, remove or add products. Save the reviewed catalog in one SQLite transaction.
@@ -472,7 +472,7 @@ flowchart LR
 
 | Responsibility | v0 choice |
 |---|---|
-| Catalog | Seed SQLite once from bundled JSON. Reference bundled packaging photos or files captured in the app. Preserve merchant edits across launches. |
+| Catalog | Save products in SQLite and packaging photos in app storage. Preserve merchant edits across launches. |
 | Capture and networking | Flutter camera and photo picker. A dedicated Dio client sends individual requests to OpenAI. |
 | Packing | Pure Dart validates receipts and turns observations, elapsed time and packer corrections into counts, alerts and verification. |
 | Session | A Riverpod controller saves accepted changes locally and publishes the checklist. Restore the active order, counts, unresolved checks and used receipt numbers from SQLite. |
@@ -513,7 +513,7 @@ Use photos in `fixtures/receipts/` and rehearse on the mount. Print a different 
 | Scenario | Expected result |
 |---|---|
 | Place receipt #1042 beside the bag | One announcement, all five lines in the order at 0/5 and live packing frames without a tap |
-| Read #1044 with Fanta absent from the seed | All five items at 0/5, no catalog change |
+| Read #1044 with Fanta absent from the catalog | All five items at 0/5, no catalog change |
 | Read two off-catalog sizes and restart the app | Distinct stable line IDs, quantities and variants preserved. Confirming one leaves the other outstanding. |
 | Obscure the order number, crop a line or use an ambiguous variant | No order or packing frames. Repositioning triggers a fresh read. Manual fallback starts the complete order if needed. |
 | Retry a read or resume during packing | Same order and counts, no second announcement |
@@ -574,7 +574,7 @@ During rehearsals, log API `usage` for each receipt, frame, retry and off-catalo
 | A recognition is missed during the live demo | Finish, confirm the item by hand, carry on |
 | The receipt is unreadable or ambiguous | Reposition and rescan. Manual entry is available for a complete catalog order. |
 | A clearly printed product is absent from the catalog | Keep it on the checklist. Try the two-frame check, then ask the packer if it remains uncertain. |
-| Menu import is not ready or fails on stage | Pre-loaded catalog, said openly |
+| Menu import is not ready or fails on stage | Use the manually entered catalog and say so |
 | Venue Wi-Fi fails | Switch the phone to cellular data |
 | AirPlay fails | USB cable and QuickTime Player, New Movie Recording, with the iPhone as the camera |
 | Live recognition is unreliable at the venue | Replay recorded frames through the same pipeline (`FrameSource` in the mobile plan), labeled as recorded |
