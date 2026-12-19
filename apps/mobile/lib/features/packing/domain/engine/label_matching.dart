@@ -20,7 +20,9 @@ LabelOutcome matchLabel({
   }
   final sizes = views.map((v) => _size(v.variant)).toSet();
   final flavors = views.map((v) => _norm(v.variant)).toSet();
-  if (sizes.length > 1 && !sizes.contains(null)) return const LabelUnclear();
+  if (sizes.length != 1 || (sizes.single == null && flavors.length != 1)) {
+    return const LabelUnclear();
+  }
   final name = names.first;
   final size = sizes.whereType<String>().firstOrNull;
   final variantText = flavors.where((f) => f.isNotEmpty).firstOrNull;
@@ -28,7 +30,7 @@ LabelOutcome matchLabel({
   // Lines on the whole order with the same product name.
   final sameName = [
     for (final l in lines)
-      if (_norm(l.name) == name || _norm(l.label).startsWith(name)) l,
+      if (_norm(l.name) == name || _norm(l.label).startsWith('$name ')) l,
   ];
   final offCatalog = [
     for (final l in sameName)
@@ -63,8 +65,10 @@ LabelOutcome matchLabel({
   return const LabelUnclear();
 }
 
-String _norm(String? s) =>
-    (s ?? '').toLowerCase().replaceAll(RegExp(r'[^a-z0-9.,%]+'), ' ').trim();
+String _norm(String? s) => (s ?? '')
+    .toLowerCase()
+    .replaceAll(RegExp(r'[^\p{L}0-9.,%]+', unicode: true), ' ')
+    .trim();
 
 /// "0.5 L", "500 ml", "0,5l" → "500ml". Null when no size is printed.
 String? _size(String? s) {

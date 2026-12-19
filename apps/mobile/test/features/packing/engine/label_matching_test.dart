@@ -30,6 +30,9 @@ void main() {
     expect(read('FANTA orange', '0,5l'), isA<LabelMatchedLine>());
   });
 
+  test('a variant readable in just one view needs review', () {
+    expect(read('Fanta Orange', null, variant2: '500 ml'), isA<LabelUnclear>());
+  });
   test('a hidden size waits for confirmation', () {
     expect(read('Fanta Orange', null), isA<LabelUnclear>());
   });

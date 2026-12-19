@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// Which data layer the app talks to.
 ///
 /// `fake` uses in-memory repositories so every screen can be demoed before the
-/// backend endpoint exists. `live` talks to the FastAPI backend.
+/// live camera is available. Private v0 calls OpenAI directly in `live`.
 enum ApiMode { fake, live }
 
 /// Build-time configuration, passed with `--dart-define`:

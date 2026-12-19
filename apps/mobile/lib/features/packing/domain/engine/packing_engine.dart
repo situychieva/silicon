@@ -196,7 +196,7 @@ class PackingEngine {
   int _nextDiscrepancyId;
   bool _verified;
 
-  final _trackers = <int, _ItemTracker>{};
+  final _trackers = <(int, int), _ItemTracker>{};
   var _unknown = _UnknownTracker();
   final _pickups = <int, _UnknownPickup>{};
   int _nextPickupId = 1;
@@ -213,6 +213,26 @@ class PackingEngine {
   List<Discrepancy> get openDiscrepancies => List.unmodifiable(_open.values);
   bool get hasPendingCheck =>
       _pickups.values.any((p) => p.status == _PickupStatus.pending);
+
+  bool get needsRecoveryCheck =>
+      hasPendingCheck ||
+      _trackers.isNotEmpty ||
+      _unknown.streak > 0 ||
+      _unknown.inHand;
+
+  // Never restore partial frame evidence. Ask the packer to reconcile it.
+  void recover(DateTime lastSeen, DateTime now, {required bool uncertain}) {
+    if (uncertain &&
+        !_open.values.any((d) => d.kind == DiscrepancyKind.unknown)) {
+      _raise(
+        DiscrepancyKind.unknown,
+        'Packing was interrupted. Which item did you pack?',
+        [],
+      );
+    }
+    interrupted(lastSeen);
+    resumed(now);
+  }
 
   OrderStatus get status {
     if (_verified) return OrderStatus.verified;
@@ -236,15 +256,18 @@ class PackingEngine {
     final effects = <PackingEffect>[];
     final now = o.capturedAt;
 
-    if (o.canSee) {
-      _blindSince = null;
-    } else {
-      _blindSince ??= now;
-    }
+    // An obscured hand cannot establish that an item disappeared.
+    if (!o.canSee) return frameFailed(o.seq, now);
+    _checkVisibility(now, effects);
+    _blindSince = null;
 
-    final present = o.itemsInHands.toSet();
-    for (final p in present) {
-      final t = _trackers.putIfAbsent(p, _ItemTracker.new);
+    // The vision report repeats an ID for each physical unit. Track each
+    // occurrence independently, including when only one of two leaves view.
+    final quantities = <int, int>{};
+    for (final p in o.itemsInHands) {
+      final index = quantities[p] ?? 0;
+      quantities[p] = index + 1;
+      final t = _trackers.putIfAbsent((p, index), _ItemTracker.new);
       t.absent = 0;
       t.streak++;
       if (t.streak == 1) t.firstOverBag = o.handOverBag;
@@ -256,17 +279,18 @@ class PackingEngine {
         if (t.firstOverBag) _onTakenFromBag(p, effects);
       }
     }
-    for (final p in _trackers.keys.toList()) {
-      if (present.contains(p)) continue;
-      final t = _trackers[p]!;
+    for (final key in _trackers.keys.toList()) {
+      final (p, index) = key;
+      if (index < (quantities[p] ?? 0)) continue;
+      final t = _trackers[key]!;
       t.streak = 0;
       if (!t.inHand) {
-        _trackers.remove(p);
+        _trackers.remove(key);
         continue;
       }
       t.absent++;
       if (t.absent >= rules.framesGone) {
-        _trackers.remove(p);
+        _trackers.remove(key);
         if (t.overBag) _onDrop(p, now, effects);
       }
     }
@@ -352,12 +376,14 @@ class PackingEngine {
     if (since == null || _verified) return const [];
     _interruptedAt = null;
     final effects = <PackingEffect>[];
-    final wasHolding = _trackers.values.any((t) => t.inHand) || _unknown.inHand;
+    final wasHolding = needsRecoveryCheck;
     final interruptedChecks = [
       for (final p in _pickups.values)
         if (p.status == _PickupStatus.pending) p,
     ];
-    if (wasHolding || interruptedChecks.isNotEmpty) {
+    if (wasHolding &&
+        (interruptedChecks.isNotEmpty ||
+            !_open.values.any((d) => d.kind == DiscrepancyKind.unknown))) {
       final check = _raise(
         DiscrepancyKind.unknown,
         'Packing was interrupted. Check the item you were holding.',
@@ -529,25 +555,33 @@ class PackingEngine {
     _lines[line.lineId] = updated;
     _lastPackedAt = now;
     _reminded = false;
+    if (updated.complete) {
+      for (final check in openDiscrepancies) {
+        if (check.kind == DiscrepancyKind.missing &&
+            check.lineId == line.lineId) {
+          _close(check, effects);
+        }
+      }
+    }
     effects.add(ItemAdded(updated));
   }
 
   /// Raises or clears WRONG and EXTRA for catalog products, from what is in
   /// the bag and what is held over it right now.
   void _syncProductAlerts(List<PackingEffect> effects) {
-    final products = {
-      ..._extras.keys,
-      ..._trackers.keys,
-      ..._productAlert.keys,
-    };
+    final hovering = <int, int>{};
+    for (final entry in _trackers.entries) {
+      if (entry.value.inHand && entry.value.overBag) {
+        final id = entry.key.$1;
+        hovering[id] = (hovering[id] ?? 0) + 1;
+      }
+    }
+    final products = {..._extras.keys, ...hovering.keys, ..._productAlert.keys};
     for (final p in products) {
       final lineId = _lineByProduct[p];
       final line = lineId == null ? null : _lines[lineId];
-      final t = _trackers[p];
-      final hovering = t != null && t.inHand && t.overBag;
       final shouldAlert =
-          (_extras[p] ?? 0) > 0 ||
-          (hovering && (line == null || line.complete));
+          (_extras[p] ?? 0) > 0 || (hovering[p] ?? 0) > (line?.remaining ?? 0);
       final openId = _productAlert[p];
       if (shouldAlert && openId == null) {
         final name = catalog[p]?.label ?? 'This item';
@@ -698,6 +732,11 @@ class PackingEngine {
     final since = _blindSince;
     if (since == null || _gapId != null) return;
     if (now.difference(since) > rules.visibilityGapAfter) {
+      for (final p in _pickups.values) {
+        if (p.status == _PickupStatus.pending) _failPickup(p, effects);
+      }
+      _trackers.clear();
+      _unknown = _UnknownTracker();
       _gapId = _raise(
         DiscrepancyKind.visibilityGap,
         'The bag was out of view. Check it before finishing.',

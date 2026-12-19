@@ -177,7 +177,7 @@ Uint8List squareViewFromFrame(
   // Box filter: average s × s samples per output pixel when shrinking.
   final s = step.ceil().clamp(1, 4);
   final sampleCount = s * s;
-  final pixel = _pixelReader(frame);
+  final pixel = pixelReader(frame);
 
   final out = Uint8List(kInputSize * kInputSize * 3);
   final rgb = Int32List(3);
@@ -225,9 +225,9 @@ Uint8List squareViewFromFrame(
   return out;
 }
 
-typedef _PixelReader = void Function(int x, int y, Int32List rgb);
+typedef PixelReader = void Function(int x, int y, Int32List rgb);
 
-_PixelReader _pixelReader(FrameBuffer frame) {
+PixelReader pixelReader(FrameBuffer frame) {
   switch (frame.format) {
     case FrameFormat.bgra8888:
       final p = frame.planes.first;

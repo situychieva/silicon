@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/env.dart';
 import '../domain/packing_view.dart';
+import '../application/providers.dart';
 
 const _cheeseburger = ProductRef('Cheeseburger', category: 'Burgers');
 const _fries = ProductRef('French fries', category: 'Sides');
@@ -96,12 +97,10 @@ final demoStepProvider = NotifierProvider.autoDispose<DemoStepController, int>(
 );
 
 /// What the packing screen shows right now.
-///
-/// Live mode waits for a receipt until the WebSocket client (mobile plan items
-/// 9 to 12) replaces this with views built from server snapshots.
 final packingViewProvider = Provider.autoDispose<PackingView>((ref) {
   return switch (ref.watch(envProvider).apiMode) {
     ApiMode.fake => demoPackingScript[ref.watch(demoStepProvider)],
-    ApiMode.live => const ScanView.searching(),
+    ApiMode.live =>
+      ref.watch(sessionProvider(false))?.view ?? const ScanView.searching(),
   };
 });

@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../features/home/home_screen.dart';
+import '../features/catalog/catalog_screen.dart';
+import '../features/packing/ui/live_screen.dart';
 import '../features/local_matching/ui/live_matching_screen.dart';
 import '../features/local_matching/ui/matching_lab_screen.dart';
 import '../features/packing/ui/packing_screen.dart';
@@ -9,6 +11,9 @@ import '../features/vision/ui/vision_key_screen.dart';
 import 'orientation_lock.dart';
 
 abstract final class Routes {
+  static const inventory = '/inventory';
+  static const history = '/history';
+  static const replay = '/replay';
   static const home = '/';
   static const packing = '/packing';
 
@@ -29,6 +34,13 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: Routes.home,
         builder: (context, state) =>
             const OrientationLock.portrait(child: HomeScreen()),
+      ),
+      GoRoute(path: Routes.inventory, builder: (_, _) => const CatalogScreen()),
+      GoRoute(path: Routes.history, builder: (_, _) => const HistoryScreen()),
+      GoRoute(
+        path: Routes.replay,
+        builder: (_, _) =>
+            const OrientationLock.landscape(child: LiveScreen(replay: true)),
       ),
       // Packing mode: landscape, phone worn on the chest mount.
       GoRoute(

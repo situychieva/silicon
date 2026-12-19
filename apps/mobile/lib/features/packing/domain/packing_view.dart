@@ -4,9 +4,7 @@ import 'package:flutter/foundation.dart';
 /// the packing design (`PackCheck-Demo.pdf`).
 ///
 /// The UI renders these and nothing else. Fake mode replays a scripted demo
-/// (`demoPackingScript`). Live mode will build them from the server's
-/// WebSocket snapshots (`contracts/ws-packing.md`), so the screen never counts
-/// items itself.
+/// (`demoPackingScript`). Live mode derives the checklist from the local packing engine.
 @immutable
 sealed class PackingView {
   const PackingView();
@@ -20,7 +18,7 @@ final class ScanView extends PackingView {
     : reading = false,
       receipt = null;
 
-  /// A receipt photo was taken and the backend is reading it.
+  /// A receipt photo was taken and the vision client is reading it.
   const ScanView.reading({this.receipt}) : reading = true, afterOrder = false;
 
   final bool reading;
