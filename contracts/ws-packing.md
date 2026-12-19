@@ -43,11 +43,11 @@ Sent right after connecting, after every change, and in reply to `/correct`. Thi
     "number": "1042",
     "status": "PACKING",
     "items": [
-      {"product_id": 3, "name": "Cheeseburger", "thumbnail_url": "/media/products/3/thumb.jpg", "expected": 1, "packed": 0},
-      {"product_id": 5, "name": "French fries", "thumbnail_url": "/media/products/5/thumb.jpg", "expected": 1, "packed": 0},
-      {"product_id": 11, "name": "Chicken nuggets", "thumbnail_url": "/media/products/11/thumb.jpg", "expected": 1, "packed": 0},
-      {"product_id": 13, "name": "Apple pie", "thumbnail_url": "/media/products/13/thumb.jpg", "expected": 1, "packed": 0},
-      {"product_id": 7, "name": "Coca-Cola", "thumbnail_url": "/media/products/7/thumb.jpg", "expected": 1, "packed": 0}
+      {"line_id": 11, "product_id": 3, "name": "Cheeseburger", "thumbnail_url": "/media/products/3/thumb.jpg", "expected": 1, "packed": 0},
+      {"line_id": 12, "product_id": 5, "name": "French fries", "thumbnail_url": "/media/products/5/thumb.jpg", "expected": 1, "packed": 0},
+      {"line_id": 13, "product_id": 11, "name": "Chicken nuggets", "thumbnail_url": "/media/products/11/thumb.jpg", "expected": 1, "packed": 0},
+      {"line_id": 14, "product_id": 13, "name": "Apple pie", "thumbnail_url": "/media/products/13/thumb.jpg", "expected": 1, "packed": 0},
+      {"line_id": 15, "product_id": 7, "name": "Coca-Cola", "variant": "0.5 L", "thumbnail_url": "/media/products/7/thumb.jpg", "expected": 1, "packed": 0}
     ],
     "discrepancies": []
   }
@@ -57,8 +57,17 @@ Sent right after connecting, after every change, and in reply to `/correct`. Thi
 - `order` stays `null` until a receipt matches or manual entry succeeds. On the first `PACKING` state for a new order ID, show the checklist, start streaming and announce the order number and total expected quantity once.
 - `order.status`: `PACKING`, `BLOCKED` (unresolved discrepancy or visibility gap) or `VERIFIED`.
 - On `VERIFIED`, stop streaming and show success. The backend then sends `{"type":"state","order":null}` and `SEARCHING` in the same session. Wait for the previous receipt to leave view before capturing another.
-- `items` are listed in receipt order.
+- Each checklist row has an integer `line_id` stable across snapshots and reconnects. The backend groups identical products in first appearance order, using the printed name and variant together for off-catalog items. The phone keys rows by `line_id` and includes all expected quantities in progress.
+- A null `product_id` identifies an order-only item. Show its name and variant (when present) with a placeholder image. It follows the same packing, reminder and verification rules as catalog items.
 - `Discrepancy.kind`: `WRONG`, `EXTRA`, `MISSING`, `UNKNOWN` or `VISIBILITY_GAP`.
+
+Example final checklist row for #1044, where Fanta is absent from the catalog.
+
+```json
+{"line_id": 25, "product_id": null, "name": "Fanta Orange", "variant": "0.5 L", "thumbnail_url": null, "expected": 1, "packed": 0}
+```
+
+Events, alerts and discrepancies that refer to an order line carry its `line_id` and nullable `product_id`. Omit `line_id` when the item has no known line, such as a wrong product or an unidentified package. A `WRONG` alert for a clearly different off-catalog package uses `product_id: null` and names the observed product and variant in the message.
 
 If the packer holds Sprite over the bag, the next snapshot includes this entry in `discrepancies`.
 
@@ -69,7 +78,7 @@ If the packer holds Sprite over the bag, the next snapshot includes this entry i
 ### `event` (an action was recognized; used for sound and haptics only)
 
 ```json
-{"type": "event", "kind": "ADD", "product_id": 3, "ts": 1766131200123, "confidence": 0.93}
+{"type": "event", "kind": "ADD", "line_id": 11, "product_id": 3, "ts": 1766131200123, "confidence": 0.93}
 ```
 
 `kind`: `ADD`, `REMOVE`, `UNCERTAIN` or `BAG_CLOSING`. Each event is followed by a `state`.
@@ -78,6 +87,12 @@ If the packer holds Sprite over the bag, the next snapshot includes this entry i
 
 ```json
 {"type": "alert", "discrepancy_id": 3, "kind": "WRONG", "product_id": 9, "expected_product_id": 7, "message": "Remove Sprite"}
+```
+
+If the [second pass](../README.md#off-catalog-items-p0) cannot identify what went into the bag, send one `UNKNOWN` alert and a `BLOCKED` snapshot with the unresolved discrepancy. Keep streaming. The packer can [confirm the actual line](api.md#manual-confirmation-p0) or say nothing was added. A reconnect restores the open check from `state`.
+
+```json
+{"type": "alert", "discrepancy_id": 4, "kind": "UNKNOWN", "product_id": null, "message": "Check the package. Which item did you pack?"}
 ```
 
 ### `receipt`
@@ -90,14 +105,14 @@ If the packer holds Sprite over the bag, the next snapshot includes this entry i
 |---|---|
 | `SEARCHING` | Show "Place receipt beside bag" and watch the preview for a steady receipt. |
 | `READING` | Show "Reading receipt…" and pause capture while the backend processes the photo. |
-| `MATCHED` | Wait for the following `state` with the new order before starting packing. |
+| `MATCHED` | The complete receipt was accepted, including any off-catalog lines. Wait for the following `state` before starting packing. |
 | `FAILED` | No order was created. Use `reason` to decide what to show. |
 
 ```json
 {"type": "receipt", "status": "FAILED", "reason": "UNMATCHED"}
 ```
 
-For `UNREADABLE` (missing or unclear order number, lines or quantities) or `UNMATCHED` (unknown or ambiguous catalog match), prompt for a repositioned receipt and offer manual entry. For `DUPLICATE`, wait for a different receipt. Never resubmit an unchanged photo on a timer.
+For `UNREADABLE` (missing or unclear order number, lines or quantities) or `UNMATCHED` (ambiguous product or variant), prompt for a repositioned receipt and offer manual catalog entry. A clearly identified product absent from the catalog is accepted. For `DUPLICATE`, wait for a different receipt. Never resubmit an unchanged photo on a timer.
 
 ### `status`
 

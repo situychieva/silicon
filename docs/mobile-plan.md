@@ -69,11 +69,17 @@ The drafts live in [`contracts/api.md`](../contracts/api.md) and [`contracts/ws-
 ### P0 packing session
 
 1. Create a session with `POST /sessions` or recover it with `GET /sessions/{id}`. Connect its WebSocket. With `order: null` and `SEARCHING`, show "Place receipt beside bag". Watch the preview locally. When a receipt settles in the capture area, take one full-resolution JPEG automatically and upload it as `file` to `POST /sessions/{id}/receipt`.
-2. Pause capture during upload and `READING`. After `MATCHED`, wait for the first `PACKING` state. Start the stream, show the checklist and say "Order 1042. Five items. Start packing." Use the order number and total expected quantity from that snapshot. Announce each order ID only once.
-3. On `FAILED`, keep packing paused. For `UNREADABLE` or `UNMATCHED`, ask the packer to reposition the receipt and offer manual entry of the full order via `POST /sessions/{id}/orders`. For `DUPLICATE`, wait for a different receipt. On a conflict or interrupted upload, recover the session before attempting another start.
+2. Pause capture during upload and `READING`. After `MATCHED`, wait for the first `PACKING` state. Start the stream, show the checklist and say "Order 1042. Five items. Start packing." Announce each order ID only once. Include off-catalog items in the total even when hidden under "+N more".
+3. On `FAILED`, keep packing paused. For `UNREADABLE` or `UNMATCHED` (ambiguous product or variant), ask the packer to reposition the receipt and offer full catalog entry via `POST /sessions/{id}/orders`. For `DUPLICATE`, wait for a different receipt. On a conflict or interrupted upload, recover the session before attempting another start.
 4. On `VERIFIED`, stop streaming and show success. When the backend clears the order and returns to `SEARCHING`, wait for the previous receipt to leave view before scanning again.
 
 The WebSocket `state` is a full snapshot. Render it on every change and reconnect. Resume an active order without scanning again. Use `event` and `alert` for sound, voice and haptics.
+
+### Off-catalog items (P0)
+
+- Key checklist rows by `line_id`. For `product_id: null`, show the receipt name, variant, quantity and a photo placeholder. Keep streaming normally while the backend [checks the package](../README.md#off-catalog-items-p0).
+- On an unresolved `UNKNOWN`, show a yellow “Which item did you pack?” prompt. Offer all unfinished lines including hidden ones, with sizes visible and no preselection. Let the packer confirm one unit or choose “Nothing added”. Keep the camera running in `BLOCKED`.
+- Use [`/correct`](../contracts/api.md#manual-confirmation-p0) with the discrepancy ID and the chosen `line_id` for a packed unit. Render the returned state. On a conflict, refresh the session. Finish requests `/verify` and shows any outstanding checks. Only `VERIFIED` shows success.
 
 ### P1 menu import
 
@@ -91,9 +97,9 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | 2 | **Camera spike** | Test automatic full-resolution capture from the mount, then switch to 4 fps JPEGs at about 960 px. Measure encoding time in an isolate and use a Swift channel if too slow. | — | 0–2h, in parallel with #1 |
 | 8 | **Packing shell and receipt** | Landscape, wakelock, preview, session recovery, automatic capture and upload. Add rescan and manual fallback after the first live match. | `/sessions`, `/sessions/{id}/receipt`, `/sessions/{id}/orders`, WS `receipt` | 2–5h, fallback 5–11h |
 | 9 | **Frame streaming** | `FrameSource` for camera or recorded frames, WebSocket send during active orders, reconnect with backoff, connection indicator, stop in background | WS endpoint | 2–5h |
-| 10 | **Live checklist** | Spoken start, order number, progress bar and n/N for the entire order. Group quantities by product, show unfinished lines in receipt order and use "+N more" for overflow. Reveal more lines as completed rows drop off. No scrolling. | WS `state` | 2–5h |
+| 10 | **Live checklist** | Spoken start, order number, progress bar and n/N for the entire order. Render server-grouped lines in receipt order and use "+N more" for overflow. Reveal more lines as completed rows drop off. No scrolling. | WS `state` | 2–5h |
 | 11 | **Alerts + feedback** | Wrong-product screen (photo → photo), extra, missing, uncertain, and `FeedbackService` implementing the spec's feedback table (color, TTS, haptic, beep), with debounce so alerts don't stack | WS `event` and `alert` | 5–11h |
-| 12 | **Verification loop** | Automatic verification, green success screen and reset for the next receipt. Keep Finish and manual resolution for missed recognitions. | WS `state`, `/verify`, `/correct` | 5–11h |
+| 12 | **Verification loop** | Automatic verification, green success screen and reset for the next receipt. Finish and per-line confirmation for uncertain or missed items. | WS `state`, `/verify`, `/correct` | 5–11h |
 | 3 | **Restaurant setup** | Welcome screen, name field, `POST /merchants`, persist `merchant_id`, route to import or inventory | `/merchants` | 11–15h |
 | 4 | **Menu image batch** | Gallery multi-select + camera, thumbnail grid, remove, retake, add more, mixed sources | — | 11–15h |
 | 5 | **Upload + progress** | Multipart upload, poll until review, upload again on failure | `/menu-imports`, `GET` | 11–15h |
@@ -114,13 +120,15 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | Wi-Fi at the venue | `API_BASE_URL` is configurable at runtime from a hidden debug screen. Option to hotspot from the Mac |
 | Live recognition is unreliable | `FrameSource` can replay pre-extracted JPEG frames from recorded wearable footage through the same pipeline |
 | Mixed orientations | Portrait for merchant routes, landscape-locked for packing routes, set in the router |
-| Uzbek TTS voice is missing on iOS | Spoken alerts in English (or Russian). Product names come from the catalog as-is |
+| Uzbek TTS voice is missing on iOS | Spoken alerts in English (or Russian). Keep names and variants as supplied by the server |
 | iOS signing | Free personal team works for 7 days. Confirm the bundle ID and team before PR #1 |
 
 ## 6. Mobile acceptance checklist
 
 - [ ] Placing receipt #1042 starts the five-item checklist and spoken prompt without a tap. No packing frames are sent before the order arrives.
 - [ ] An incomplete or ambiguous receipt starts no order. Repositioning and manual fallback both work.
+- [ ] In fake and live modes, #1044 starts at 0/5. A clearly labeled Fanta ticks once after packing. With the size hidden, verification waits for confirmation.
+- [ ] Two off-catalog sizes remain distinct across reconnect. Confirming one updates only its row. “Nothing added” leaves counts unchanged.
 - [ ] Repeated scans and reconnects never restart the order or repeat the spoken prompt.
 - [ ] The checklist updates hands-free from WS state.
 - [ ] Wrong product → red screen + spoken warning + strong haptic within 5 s of the event
