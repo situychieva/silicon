@@ -1,6 +1,6 @@
 # PackCheck — Mobile plan (Flutter)
 
-For the [private v0 demo](../README.md#3-schedule), one iPhone runs the packing session and calls OpenAI directly. A laptop is optional for screen mirroring. The [roadmap](../README.md#15-roadmap) moves API access behind a proxy for the public beta and targets [on-device recognition](#7-on-device-catalog-matching) for production.
+For the [private v0 demo](../README.md#3-schedule), one iPhone runs the packing session and calls OpenAI directly. A laptop is optional for screen mirroring. The [roadmap](../README.md#16-roadmap) moves API access behind a proxy for the public beta and targets [on-device recognition](#7-on-device-catalog-matching) for production.
 
 ## 0. Working rules
 
