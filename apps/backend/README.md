@@ -1,5 +1,7 @@
-# PackCheck backend (FastAPI)
+# PackCheck vision proxy (v1 public beta)
 
-Placeholder. It belongs to the backend and AI developers: Python 3.12, FastAPI, SQLite, OpenCV, OpenAI Responses API.
+There is nothing to deploy here for v0. The [private demo](../../README.md#private-demo-key) calls OpenAI directly from the developer's iPhone.
 
-It must implement [`contracts/api.md`](../../contracts/api.md) and [`contracts/ws-packing.md`](../../contracts/ws-packing.md).
+Before public distribution, replace the direct [`VisionClient`](../../README.md#vision-client) implementation with a proxy adapter. A stateless HTTPS function will handle receipt, frame, label and menu requests, hold the OpenAI key in server-side secrets and enforce access, rate and upload limits.
+
+The [Flutter app](../../docs/mobile-plan.md) owns the catalog, session, counting, corrections and verification. The old REST service and packing WebSocket drafts are archived.
