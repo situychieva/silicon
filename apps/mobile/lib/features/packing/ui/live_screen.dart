@@ -177,6 +177,39 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     if (mounted) setState(() => _dialog = false);
   }
 
+  Future<void> _cancel(PackingSession s, String orderNumber) async {
+    _dialog = true;
+    _mode(null);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Cancel order $orderNumber?'),
+        content: const Text(
+          'Packing progress is discarded and the order is not saved to '
+          'history. The receipt can be scanned again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep packing'),
+          ),
+          TextButton(
+            key: const Key('confirm-cancel-order'),
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: PackColors.wrong),
+            child: const Text('Cancel order'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _dialog = false);
+    if (confirmed == true) {
+      _fullCamera = false;
+      await s.cancel();
+    }
+  }
+
   Future<void> _replay(PackingSession s) async {
     try {
       final files = await ImagePicker().pickMultiImage(
@@ -280,6 +313,12 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
             color: PackColors.scanFrame,
             onPressed: () => setState(() => _fullCamera = !_fullCamera),
             icon: Icon(_fullCamera ? Icons.fullscreen_exit : Icons.fullscreen),
+          ),
+        if (view is ChecklistView)
+          TextButton(
+            key: const Key('cancel-order'),
+            onPressed: () => _cancel(s, view.orderNumber),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white)),
           ),
         if (view is ChecklistView)
           TextButton(

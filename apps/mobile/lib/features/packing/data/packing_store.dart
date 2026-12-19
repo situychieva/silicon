@@ -200,6 +200,13 @@ class PackingStore {
       row['number'] as String,
   };
 
+  /// Drop an unfinished order and free its number for a rescan.
+  Future<void> cancel(String orderNumber) => db.delete(
+    'orders',
+    where: 'number=? AND active=1',
+    whereArgs: [orderNumber],
+  );
+
   // The primary key reserves the number in the same write as the order.
   Future<void> save(
     EngineSnapshot s, {

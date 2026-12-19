@@ -293,6 +293,40 @@ class PackingSession extends ChangeNotifier {
     _apply(_engine!.finish(DateTime.now()));
   }
 
+  /// Drop the active order without verifying it. Its number is freed, so the
+  /// same receipt can be scanned again once it has been taken away.
+  Future<void> cancel() async {
+    final e = _engine;
+    if (e == null || closed || storageError != null) return;
+    final number = e.orderNumber;
+    _engine = null;
+    _invalidate();
+    problem = null;
+    _pausedAt = null;
+    reminder = null;
+    scanError = null;
+    waitForRemoval = true;
+    notifyListeners();
+    if (replay) {
+      _used.remove(number);
+    } else {
+      _writes = _writes.then((_) async {
+        if (storageError != null) return;
+        try {
+          await store.cancel(number);
+          _used.remove(number);
+        } catch (_) {
+          storageError =
+              'Could not cancel the order. Reopen packing to recover it.';
+          if (!closed) notifyListeners();
+        }
+      });
+    }
+    await saved;
+    if (closed || storageError != null) return;
+    feedback(Cue.speech, 'Order $number cancelled.');
+  }
+
   void correct(int id, {int? lineId}) {
     final d = checks.where((d) => d.id == id).firstOrNull;
     if (d == null || storageError != null) return;
