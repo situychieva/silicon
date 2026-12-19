@@ -46,7 +46,9 @@ void main() {
     expect(find.text('PackCheck'), findsOneWidget);
     expect(find.text('Start packing'), findsOneWidget);
     expect(
-      find.text('Private demo · Camera images go to OpenAI'),
+      find.text(
+        'Receipts are read on this device. Packing frames and menu scans go to OpenAI.',
+      ),
       findsOneWidget,
     );
     expect(orientationCalls.last, ['DeviceOrientation.portraitUp']);
@@ -59,6 +61,7 @@ void main() {
     await tester.tap(find.byKey(const Key('open-packing')));
     await tester.pumpAndSettle();
     expect(find.text('Scan receipt'), findsOneWidget);
+    expect(find.text('On-device OCR'), findsOneWidget);
     expect(orientationCalls.last, [
       'DeviceOrientation.landscapeLeft',
       'DeviceOrientation.landscapeRight',

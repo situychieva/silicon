@@ -1,0 +1,63 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:integration_test/integration_test.dart';
+import 'package:packcheck/features/packing/domain/engine/order.dart';
+import 'package:packcheck/features/packing/domain/engine/receipt.dart';
+import 'package:packcheck/features/vision/data/openai_vision_client.dart';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('Native receipt OCR starts a complete order without a key', (
+    tester,
+  ) async {
+    final paper = img.Image(width: 1300, height: 850);
+    img.fill(paper, color: img.ColorRgb8(255, 255, 255));
+    const rows = [
+      '#1042',
+      'Cheeseburger',
+      'French fries',
+      'Chicken nuggets',
+      'Apple pie',
+      'Coca-Cola 500 ml',
+      'Items: 5',
+    ];
+    for (final (index, text) in rows.indexed) {
+      if (index > 0 && index < rows.length - 1) {
+        img.drawString(
+          paper,
+          '1',
+          font: img.arial48,
+          x: 920,
+          y: 100 + index * 90,
+          color: img.ColorRgb8(0, 0, 0),
+        );
+      }
+      img.drawString(
+        paper,
+        text,
+        font: img.arial48,
+        x: 360,
+        y: 100 + index * 90,
+        color: img.ColorRgb8(0, 0, 0),
+      );
+    }
+    const cola = CatalogProduct(id: 7, name: 'Coca-Cola', variant: '0.5 L');
+    final client = OpenAiVisionClient(readKey: () => null);
+    final result = await client.readReceipt(
+      jpeg: img.encodeJpg(paper),
+      catalog: const [cola],
+    );
+    final order = validateReceipt(
+      result.value,
+      catalog: const {7: cola},
+      usedNumbers: {},
+    );
+    if (order is OrderRejected) fail(order.detail);
+    order as OrderAccepted;
+    expect(order.orderNumber, '1042');
+    expect(order.totalUnits, 5);
+    expect(order.lines.first.name, 'Cheeseburger');
+    expect(order.lines.last.productId, cola.id);
+  });
+}

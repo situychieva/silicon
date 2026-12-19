@@ -69,7 +69,7 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Private demo · Camera images go to OpenAI',
+                'Receipts are read on this device. Packing frames and menu scans go to OpenAI.',
                 key: const Key('env-label'),
                 style: text.bodySmall,
                 textAlign: TextAlign.center,

@@ -103,7 +103,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         !widget.replay &&
         !_dialog &&
         _foreground &&
-        ref.read(apiKeyProvider).hasKey;
+        (!s.active || ref.read(apiKeyProvider).hasKey);
     _mode(enabled ? s.active : null);
   }
 
@@ -113,7 +113,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         !s.running ||
         _dialog ||
         _packing != s.active ||
-        !ref.read(apiKeyProvider).hasKey) {
+        (s.active && !ref.read(apiKeyProvider).hasKey)) {
       return;
     }
     final now = _lastImage = DateTime.now();
@@ -200,9 +200,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
 
   static Uint8List _resize(Uint8List bytes) => resizeJpeg(bytes, 960);
 
-  /// The receipt photo, scaled so its longest side is at most
-  /// [kReceiptLongestSide]. At full resolution a 48 MP iPhone photo is about
-  /// 12 MB and OpenAI rejects it (too many image patches).
+  /// Bound the JPEG size before passing the still to native OCR.
   Future<Uint8List> _receiptPhoto() async =>
       compute(_shrinkReceipt, await _camera.still());
 
@@ -219,16 +217,17 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         : ref.watch(packingViewProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
     final error = failed ? 'Local storage unavailable' : s?.storageError;
+    final localScan = !widget.replay && view is ScanView;
     final status =
         error ??
-        (!hasKey
-            ? 'No OpenAI key in this build'
-            : s?.problem ??
-                  (widget.replay
-                      ? 'REPLAY  •  Select frames in order'
-                      : s?.lagMs == null
-                      ? 'Live  •  OpenAI'
-                      : 'Live  •  OpenAI  •  ${s!.lagMs} ms'));
+        switch (view) {
+          ScanView() when !widget.replay => s?.problem ?? 'On-device OCR',
+          _ when !hasKey => 'Manual checks  •  No OpenAI key',
+          _ when s?.problem != null => s!.problem!,
+          _ when widget.replay => 'REPLAY  •  Select frames in order',
+          _ when s?.lagMs == null => 'Live  •  OpenAI',
+          _ => 'Live  •  OpenAI  •  ${s!.lagMs} ms',
+        };
     final close = IconButton(
       tooltip: 'Home',
       color: Colors.white,
@@ -240,7 +239,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     );
     final actions = <Widget>[
       if (s != null && s.ready && error == null) ...[
-        if (s.problem != null && hasKey)
+        if (s.problem != null && (localScan || hasKey))
           TextButton(
             onPressed: s.resume,
             child: const Text(
@@ -276,7 +275,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     ];
     final scanning =
         error == null && view is! VerifiedView && view is! ChecklistView;
-    if (scanning) return _scanScreen(s, close, status, actions, hasKey);
+    if (scanning) return _scanScreen(s, close, status, actions);
     final topBar = Row(
       children: [
         close,
@@ -408,11 +407,10 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     Widget close,
     String status,
     List<Widget> actions,
-    bool hasKey,
   ) {
     final reading = s?.reading == true;
     final failed = s?.scanError != null;
-    final canCapture = !widget.replay && hasKey && s != null && s.canScan;
+    final canCapture = !widget.replay && s != null && s.canScan;
     final (title, hint) = widget.replay
         ? (
             'Replay order',
@@ -429,7 +427,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         ? ('Next receipt', 'Take the previous receipt away')
         : (
             'Scan receipt',
-            'Place the receipt inside the frame. It captures by itself when steady.',
+            'Frame the order number, items and total. Hold steady for automatic capture.',
           );
     final frameColor = failed
         ? PackColors.wrong

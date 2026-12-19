@@ -132,8 +132,8 @@ final apiKeyProvider = NotifierProvider<ApiKeyController, ApiKeyState>(
   ApiKeyController.new,
 );
 
-/// Direct OpenAI calls with the built-in or saved key. Tests override this
-/// with a scripted client.
+/// On-device receipt OCR and direct OpenAI calls for frames, labels and menus.
+/// Tests override this with a scripted client.
 final visionClientProvider = Provider<VisionClient>((ref) {
   final keys = ref.read(apiKeyProvider.notifier);
   return OpenAiVisionClient(readKey: keys.read, onKeyRejected: keys.rejected);

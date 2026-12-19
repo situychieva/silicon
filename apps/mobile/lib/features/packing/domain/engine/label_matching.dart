@@ -53,11 +53,21 @@ String _norm(String? s) => (s ?? '')
     .replaceAll(RegExp(r'[^\p{L}0-9.,%]+', unicode: true), ' ')
     .trim();
 
+final productSize = RegExp(
+  r'(\d+(?:[.,]\d+)?)\s*(ml|cl|l|g|kg)\b',
+  caseSensitive: false,
+);
+
+/// Receipt OCR returns the full label in one string. Look for size units
+/// anywhere in it, using the same normalization as package variants.
+({String words, String? size}) productLabelKey(String label) =>
+    _label('', label);
+
 // The receipt and package can put the flavor in different fields. Keep all
 // the words together and compare the size separately in base units.
 ({String words, String? size}) _label(String name, String? variant) {
   final text = (variant ?? '').toLowerCase();
-  final m = RegExp(r'(\d+(?:[.,]\d+)?)\s*(ml|cl|l|g|kg)\b').firstMatch(text);
+  final m = productSize.firstMatch(text);
   if (m == null) return (words: _norm('$name $text'), size: null);
   final rest = text.replaceRange(m.start, m.end, ' ');
   final value = double.parse(m.group(1)!.replaceAll(',', '.'));

@@ -2,7 +2,7 @@
 
 AI-powered delivery packing assistant. A packer wears an iPhone on a neck mount and places the printed receipt beside the bag. The app reads the order, watches the packing, and speaks up if a wrong item goes in or something is missing before handoff. A merchant sets up by importing the menu they already have from screenshots or photos.
 
-**v0 is a private demo on one team-owned iPhone.** Flutter owns the catalog, packing session and verification. Its [vision client](#vision-client) calls OpenAI directly using a temporary key entered at runtime. Live recognition needs internet. There is no PackCheck infrastructure to deploy. Keep this build on the demo phone.
+**v0 is a private demo on one team-owned iPhone.** Flutter owns the catalog, packing session and verification. Its [vision client](#vision-client) calls OpenAI directly using a temporary key in the private build. Receipt scans work offline. Automatic packing checks and menu import need internet. There is no PackCheck infrastructure to deploy. Keep this build on the demo phone.
 
 This is the 24-hour build plan. Prove hands-free packing with a manually entered catalog first, then add menu import. The current [mobile app](apps/mobile/README.md) runs live packing with OpenAI.
 
@@ -102,7 +102,7 @@ The local catalog starts empty. In **Restaurant & menu**, add each product with 
 
 | Hours | Mobile UI and camera | AI and vision client | Dart engine and storage | Done when |
 |---|---|---|---|---|
-| 0–2 | Add private key entry. Test capture, frame sampling and a spoken alert (items 1, 2). Record chest-height clips. | Set up the [demo key](#private-demo-key), connect the direct client and time receipt and frame requests from the iPhone. | Add the rehearsal products, agree on Dart observation types, prepare scripted inputs and clip replay. | The demo receipt is legible from the mount and the go/no-go below is answered |
+| 0–2 | Add private key entry. Test capture, frame sampling and a spoken alert (items 1, 2). Record chest-height clips. | Set up the [demo key](#private-demo-key), connect the direct client and time local receipt reads and frame requests from the iPhone. | Add the rehearsal products, agree on Dart observation types, prepare scripted inputs and clip replay. | The demo receipt is legible from the mount and the go/no-go below is answered |
 | 2–5 | Automatic receipt capture, spoken start, frame requests and checklist (items 8, 9, 10) | Separate off-catalog lines from ambiguous reads. Test the frame prompt with packaging photos. | Validate receipts, prevent duplicate starts, count in Dart and persist the session in SQLite. | A printed receipt starts the order and a live pickup ticks a line |
 | 5–11 | Rescan, manual entry, alerts, line confirmation, verification and reset (items 8, 11, 12) | Compare Terra and Sol on off-catalog clips. Tune on live runs and save failures for replay. | Handle two-frame checks, corrections, idle reminders, removal, blocked views, recovery and reset. | Five clean wearable runs, the first backup video and both outcomes of #1044 rehearsed |
 | 11–15 | Restaurant setup, menu batch, review, packaging photos (items 3 to 7, trimmed as in [section 8](#8-menu-import)) | Menu extraction prompt and schema. | Save reviewed catalog and photo references locally. | A receipt starts an order against the imported catalog |
@@ -255,6 +255,8 @@ The [request log](docs/benchmarks/terra-2026-12-19.csv) covers the 480 frames, f
 
 ### Expected API cost per bag
 
+**Local receipts cost no API tokens.** At the measured Standard rate below, 60 cached frames cost about $0.027 before retries and label checks. The following benchmark includes the earlier cloud receipt read.
+
 **Budget $0.05 per bag** for a 30-second pack with the demo catalog. At 1,000 bags a day, that rounded estimate comes to $50 a day or $1,500 over 30 days. These are projections until we measure real packs.
 
 | Packing time | Frames analyzed | Estimated cost including receipt |
@@ -305,7 +307,7 @@ Every test item had a catalog entry. When we restricted the catalog to six produ
 ### P0 starts with the printed receipt
 
 1. **Place the receipt.** With no active order, the phone shows "Place receipt beside bag". When the receipt is steady, the phone captures one full-resolution JPEG and waits for the read to finish before taking another.
-2. **Read the whole order.** Send the photo at `detail: original` and the local catalog IDs, names and variants through the vision client. Extract the order number and each printed name, variant and quantity in receipt order. Distinguish unique catalog matches, clear off-catalog items, ambiguous matches and cropped or unreadable text.
+2. **Read the whole order.** Run [on-device text recognition](apps/mobile/README.md#on-device-receipts) on the photo. Match the order number and item rows locally. Include a printed footer, preferably the total unit count. Distinguish unique catalog matches, clear off-catalog items, ambiguous matches and cropped or unreadable text.
 3. **Start packing.** The Dart engine requires an order number, at least one item and positive whole quantities. Keep each clear off-catalog item on this order only with `product_id: null`. Once every line is accounted for, save the order and its number together in SQLite. Start frame analysis and announce the order number and total quantity once, including off-catalog items.
 4. **Wait for the next receipt.** After verification the phone stops frame requests, clears the active order and waits for the old receipt to leave view. Keep used numbers for the session so retries, app restarts and repeat scans cannot start the same number twice.
 
@@ -449,7 +451,7 @@ Merchant mode also holds the restaurant name and menu upload. "Save & start pack
 
 ## 10. Architecture and contracts
 
-The iPhone owns one packing session. v0 needs no PackCheck login, proxy, application server or remote database. Images selected for recognition leave the phone and go to OpenAI.
+The iPhone owns one packing session. v0 needs no PackCheck login, proxy, application server or remote database. Receipt stills are processed locally. Packing frames (which may include the paper), packaging references and menu images go to OpenAI when cloud recognition is enabled.
 
 ```mermaid
 flowchart LR
@@ -465,7 +467,7 @@ flowchart LR
         Catalog <--> DB
         Session --> UI[Checklist, alerts and iOS speech]
     end
-    Client <-->|HTTPS| AI[OpenAI Responses API]
+    Client <-->|Frames, labels and menus over HTTPS| AI[OpenAI Responses API]
 ```
 
 ### What runs on the phone
@@ -480,11 +482,11 @@ flowchart LR
 
 ### Vision client
 
-Define a Dart `VisionClient` interface with four operations. For v0, `OpenAiVisionClient` builds the prompts, selects the model and output schema, and calls the [Responses API](https://developers.openai.com/api/docs/guides/images-vision) at `POST https://api.openai.com/v1/responses`. It validates the result and returns typed data and usage. Order state, frame sequencing and pickup identity stay in Dart.
+Define a Dart `VisionClient` interface with four operations. For v0, `OpenAiVisionClient` delegates receipt reads to local OCR. For the other operations it builds the prompts, selects the model and output schema, and calls the [Responses API](https://developers.openai.com/api/docs/guides/images-vision) at `POST https://api.openai.com/v1/responses`. It validates the result and returns typed data and usage. Order state, frame sequencing and pickup identity stay in Dart.
 
-| Operation | Phone sends | Client returns |
+| Operation | Input | Client returns |
 |---|---|---|
-| `receipt` | Full-resolution still and catalog IDs, names and variants | Order number, printed lines, quantities, match and readability flags |
+| `receipt` | Receipt JPEG and catalog, on device only | Order number, printed lines, quantities, match and readability flags |
 | `frame` | One sampled JPEG and compact references for the full catalog | [In-hand items, bag and visibility observations](#the-question-per-frame) |
 | `label` | Two frames of the same unknown pickup | Visible label text, name and variant for each view |
 | `menu` (P1) | Batch of menu photos or screenshots | Deduplicated product drafts and review flags |
@@ -499,7 +501,7 @@ The [REST](contracts/api.md) and [WebSocket](contracts/ws-packing.md) drafts des
 
 1. **Before rehearsal**, create a temporary key for a dedicated demo project. Limit its permissions and lifetime, set a spend limit with hard enforcement where available and monitor usage. Alerts alone do not stop requests.
 2. **Before building**, put the key in the git-ignored `apps/mobile/dart_defines.local.json` and build with `--dart-define-from-file`. The app has no key-entry screen. Keep the key out of source, assets, SQLite, logs and crash reports, and never share the build.
-3. **After an app restart**, restore the order locally. The built-in key is there from the first screen, so live calls resume. Manual checks need no key.
+3. **After an app restart**, restore the order locally. The built-in key is there from the first screen, so live calls resume. Receipt scans and manual checks need no key.
 4. **After the demo**, revoke the key in OpenAI and remove the build from the phone.
 
 ---
@@ -544,7 +546,7 @@ Replay recorded JPEGs through the same vision client and Dart engine used by the
 
 Unit-test the counting rules with scripted answers and no API calls. Include timeout followed by a late match, repeated manual confirmation, Finish while waiting and a reply from a previous order. No case may double-count, skip a unit or verify with a pending check.
 
-Test all four operations with mocked OpenAI responses. Verify that missing or rejected credentials stop live calls without exposing the key. Interrupt connectivity mid-pickup and relaunch the app. Check that counts and the saved key survive. Require a check for the gap and ignore stale responses. Rehearse once on cellular with the laptop off.
+Test receipts with local OCR and mock OpenAI responses for frames, labels and menus. Verify that missing or rejected credentials stop live calls without exposing the key. Interrupt connectivity mid-pickup and relaunch the app. Check that counts and the saved key survive. Require a check for the gap and ignore stale responses. Rehearse once on cellular with the laptop off.
 
 ### Targets
 
@@ -560,7 +562,7 @@ Test all four operations with mocked OpenAI responses. Verify that missing or re
 
 These are targets to check, not results. The measured clip results go in the pitch.
 
-During rehearsals, log API `usage` for each receipt, frame, retry and off-catalog check. Price uncached input, cache writes, cache reads and output separately. Divide total API spend by completed bags and compare it with the [per-bag estimate](#expected-api-cost-per-bag).
+During rehearsals, time local receipt reads and log API `usage` for each frame, retry and off-catalog check. Price uncached input, cache writes, cache reads and output separately. Divide total API spend by completed bags and compare it with the [per-bag estimate](#expected-api-cost-per-bag).
 
 ---
 

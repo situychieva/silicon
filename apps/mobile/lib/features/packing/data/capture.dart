@@ -9,9 +9,7 @@ import 'package:image/image.dart' as img;
 
 import 'frame_buffer.dart';
 
-/// Longest side of the receipt photo sent for reading. About 7 MP: sharp
-/// enough for small print, well under OpenAI's limit for `original` detail
-/// (a 48 MP photo needs about 47,600 patches; the limit is 30,000).
+/// Keep small print legible while limiting memory used by native OCR.
 const kReceiptLongestSide = 3072;
 
 FrameBuffer cameraBuffer(CameraImage image) => FrameBuffer(
