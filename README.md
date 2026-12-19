@@ -26,7 +26,7 @@ This README is the team plan for the 24 hours, version 2. It is ordered by risk:
 
 ## 1. The demo we are building toward
 
-This flow is the definition of done for P0. The printed receipt can include products from the full catalog. Neither the catalog nor the order has a fixed item limit.
+This flow is the definition of done for P0. The printed receipt can include catalog products and clearly printed items missing from the catalog. Neither the catalog nor the order has a fixed item limit.
 
 **Example order #1042** includes a cheeseburger, French fries, chicken nuggets, apple pie and Coca-Cola, one of each. A Sprite from the same catalog sits on the counter as the wrong item.
 
@@ -42,6 +42,8 @@ This flow is the definition of done for P0. The printed receipt can include prod
 | 8 | Takes the bag and receipt away | Waits for the next receipt in the same session |
 
 For a different receipt, use a catalog product outside the order for the wrong-item alert and leave one ordered item until after the pause. A clean run goes from receipt to verification without touching the phone. The target is 9 clean runs in 10 rehearsals with the full demo catalog.
+
+**Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the seed. The checklist still starts at 0/5. Pack the bottle with the label visible for the [AI fallback](#off-catalog-items-p0). Repeat with a fresh order number and the size covered. The app should ask the packer to check the size before verifying.
 
 The pitch has three parts:
 
@@ -59,7 +61,7 @@ The pitch has three parts:
 2. The app recognizes any demo catalog product in the packer's hands, even when it isn't on the order.
 3. The checklist updates on its own from server state (item 10).
 4. Wrong, extra and missing items raise a spoken, full-screen alert (item 11).
-5. An unreadable or unmatched receipt prompts a rescan or manual catalog entry. A partial read never starts packing.
+5. A readable item missing from the catalog stays on the order. AI tries to identify it from the packaging, then asks the packer if uncertain. An incomplete or ambiguous receipt still requires a rescan or manual catalog entry.
 6. The order verifies itself when complete. Finish and manual confirmation are the escape hatch when a recognition is missed (item 12).
 7. A recorded backup video of the full script.
 
@@ -73,6 +75,7 @@ For P0, load products and their packaging photos from a seed file. Adding a prod
 4. Product photos cropped out of the menu images.
 5. End-of-pack check of the whole clip ([section 12](#12-fallbacks)).
 6. Order history (item 14).
+7. After packer confirmation, suggest the receipt name, variant and a packaging frame for merchant review. Only merchant approval adds a product to the catalog.
 
 ### Cut or shrunk
 
@@ -81,7 +84,7 @@ For P0, load products and their packaging photos from a seed file. Adding a prod
 | Per-stage import progress, blur detection, per-image retry, adding pages to an import | One model request for all images, run in the background. An import is `PROCESSING`, then `REVIEW`. A failed import is uploaded again. |
 | OpenCV contrast, perspective and blur preprocessing | None. The model reads photographed menus as they are. |
 | Dedupe algorithm across screenshots | All images go in one request and the model returns one deduplicated list. |
-| 16-frame windows, with the model judging `ADD` and `REMOVE` | One small question per frame. Counting is done by rules in code ([section 6](#6-packing-recognition)). |
+| 16-frame windows, with the model judging `ADD` and `REMOVE` | One question per frame, with a two-frame check for off-catalog items. Counting stays in code ([section 6](#6-packing-recognition)). |
 | Removal and bag-closing detection by vision | Rules: a packed item seen in hand again is removed, and an idle timer says what is missing. |
 | Receipt read from the video stream | One full-resolution receipt photo starts the order. Manual entry is the fallback ([section 7](#7-order-source)). |
 | 12 tables, order history, aliases | Whatever storage satisfies the contract with the least code. No history in P0. |
@@ -96,8 +99,8 @@ For P0, load products and their packaging photos from a seed file. Adding a prod
 | Hours | Mobile | AI | Backend | Done when |
 |---|---|---|---|---|
 | 0–2 | Scaffold, full-resolution receipt capture and frame-capture spike (items 1, 2) | Calibrate receipt type size. Record about ten clips at chest height with real packaging. Compare both prompts for accuracy and request time. | Seed catalog. Script `receipt` and `state` messages. Accept frames and build clip replay. | The demo receipt is legible from the mount and the go/no-go below is answered |
-| 2–5 | Automatic receipt capture and upload, spoken start, streaming and checklist (items 8, 9, 10) | Extract receipt lines against the catalog. Settle the per-frame prompt and take packaging photos. | Validate the receipt, prevent duplicate starts, publish order state and count items. | A printed receipt starts the order and a live frame ticks a line |
-| 5–11 | Rescan and manual fallback, alerts, verification and reset (items 8, 11, 12) | Tune on clips and live runs. Save failed reads and packing clips for replay. | Manual fallback, idle reminder, removal and blocked-view rules, reset after verification. Then menu import. | The hands-free script passes five times in a row on the wearable, and the first backup video is recorded |
+| 2–5 | Automatic receipt capture and upload, spoken start, streaming and checklist (items 8, 9, 10) | Separate off-catalog lines from ambiguous reads. Settle the per-frame prompt and take packaging photos. | Validate the receipt, prevent duplicate starts, publish all lines and count items. | A printed receipt starts the order and a live frame ticks a line |
+| 5–11 | Rescan, manual entry, alerts, line confirmation, verification and reset (items 8, 11, 12) | Compare Terra and Sol on off-catalog clips. Tune on live runs and save failures for replay. | Add the second pass, manual fallback, idle reminder, removal, blocked-view rules and reset. | Five clean wearable runs, the first backup video and both outcomes of #1044 rehearsed |
 | 11–15 | Restaurant setup, menu batch, upload, review, packaging photos (items 3 to 7, trimmed as in [section 8](#8-menu-import)) | Menu extraction prompt. | Catalog save. | A receipt starts an order against the imported catalog |
 | 15–18 | Integration and polish on the demo path only (item 13) | Accuracy numbers for the pitch | Error handling on the demo path | A full run-through works on the device and on the mirrored screen. **Freeze at 18.** |
 | 18–24 | Rehearsals and demo mode (item 15) | Re-record the backup video | Pitch | Ten rehearsals, the script clean in nine |
@@ -130,7 +133,7 @@ Logistics had no owner in version 1. Name one person now. The packaging is neede
 | Position | Phone 10–15 cm out from the chest, rear camera tilted 35–45° down. Adjust from real footage. |
 | Feedback | Voice first, full-screen colour second, vibration only if it can be felt on the mount |
 | Bag | Rigid paper bag with an open top, short enough that the camera sees the opening |
-| Products | Real packaging for every item in the chosen order and the wrong item. For the example, bring a wrapped cheeseburger, fries carton, nuggets box, apple pie sleeve and bottles of Coca-Cola and Sprite. |
+| Products | Real packaging for every item in the chosen order and the wrong item. Bring a wrapped cheeseburger, fries carton, nuggets box, apple pie sleeve, Coca-Cola, Sprite and a 0.5 L Fanta Orange for #1044. |
 | Network | Phone and backend laptop on the same network. Test the venue Wi-Fi early and keep a phone hotspot ready. |
 | Judges' view | AirPlay to a Mac. Fallback: a USB cable and QuickTime Player, New Movie Recording, with the iPhone as the camera. |
 
@@ -160,10 +163,10 @@ Logistics had no owner in version 1. Name one person now. The packaging is neede
 ### How it works
 
 1. The phone streams JPEG frames over the WebSocket, as in [`contracts/ws-packing.md`](contracts/ws-packing.md).
-2. The backend sends sampled frames to `gpt-6.1-terra`, one frame per request, with one small question.
+2. The backend sends sampled frames to `gpt-6.1-terra`, one frame per request. Only an unknown item on an order with off-catalog lines can trigger a second pass.
 3. Rules in code turn the answers into events, and events into the order state the phone renders.
 
-The packing prompt gets the product names and packaging photos. It never gets the extracted order, so it cannot report what it expects to see.
+The regular pass gets the catalog names and packaging photos. Neither pass receives the extracted order. Both must use only evidence on the item in hand and ignore any receipt visible on the counter.
 
 ### The question per frame
 
@@ -181,6 +184,15 @@ The model answers with this structure and nothing else:
 
 `items_in_hands` holds catalog product ids, one entry per physical item, so two cheeseburgers are two entries. Empty hands are an empty list.
 
+### Off-catalog items (P0)
+
+1. **Keep the normal checks running.** Catalog matches follow the usual rules, including wrong and extra products. If the order has an off-catalog line and Terra sees an unknown item in hand for two consecutive analyzed frames, send both JPEGs in one [multi-image request](https://developers.openai.com/api/docs/guides/images-vision) per pickup. Start with Terra at `detail: high` and low reasoning effort. Keep processing incoming frames.
+2. **Read the package independently.** Ask for the visible label text, product name and variant in each frame. Return null for anything unclear. Both views must show the same single item and support exactly one off-catalog line, including any printed size or flavor. “Fanta Orange 500 ml” can match “Fanta Orange 0.5 L”. An orange bottle alone cannot.
+3. **Check the packing action.** Apply the usual in-hand, over-bag and disappearance rules to the identified line, including frames received while waiting. A label match alone never increments a count. A withdrawn item counts zero. A completed line still participates in extra and removal checks. A clearly different product or size absent from the entire order triggers `WRONG` over the bag.
+4. **Ask when unsure.** If the item reaches the bag and the evidence is ambiguous or the request fails, raise `UNKNOWN`. Allow at most four seconds from first seeing it over the bag for a result, leaving time for the spoken alert. The packer confirms one unit on a specific line or says the item was not packed. Never assign an item just because one line remains.
+
+Hold verification while a check is pending. Finish sends pending checks to manual review. Apply each result once to the original order and pickup. Ignore late replies after timeout, correction, withdrawal, a visibility gap or reset.
+
 ### The rules
 
 Every value is a starting point to tune on the clips.
@@ -193,7 +205,7 @@ Every value is a starting point to tune on the clips.
 | Wrong or extra (`WRONG`, `EXTRA`) | An in-hand item over the bag is not on the order, or its line is already complete. Alert at once, before the drop when possible. The alert clears if the item leaves without being packed. |
 | Removed (`REMOVE`) | A packed item is in hand again. Its count goes down by one and its alert clears. |
 | Missing (`MISSING`) | Nothing packed for 8 seconds while lines remain. Say what is missing, once per pause. |
-| Unknown (`UNKNOWN`) | An item the model cannot match is over the bag for 2 frames. Ask the packer to check. |
+| Unknown (`UNKNOWN`) | An unidentified item is over the bag for 2 frames. Ask the packer to check unless the second pass can resolve it within the deadline. |
 | Blocked (`VISIBILITY_GAP`) | The view is blocked or the bag is out of sight for more than 3 seconds during an order. The order does not verify until the packer confirms. |
 | Verified | Every line is complete and nothing is unresolved |
 
@@ -201,7 +213,7 @@ Known limits of these rules: an item set down out of the hands near the bag coun
 
 Counting and precise spatial judgment are [documented weak spots](https://developers.openai.com/api/docs/guides/images-vision#limitations) of the vision models, which is why they live in code we can replay and debug. Naming a product in a hand is what the model is good at.
 
-### Model settings
+### Model settings for the regular frame stream
 
 | Setting | Starting value | Why |
 |---|---|---|
@@ -222,6 +234,8 @@ Each product adds a reference photo to every request. Measure input tokens per r
 
 In the first two hours, also run version 1's approach on the same clips: 16 frames per 4-second window, with the model reporting `ADD` and `REMOVE` itself. Keep whichever gets more clips right.
 
+For the second pass, compare Terra with [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) in replay using the same frame pairs, prompt, image detail and reasoning effort. Record correct automatic matches, false matches, manual checks, time to feedback and cost per order. Exclude any model with a false match or an alert taking five seconds or longer. Choose the qualifying model with more correct matches, keeping Terra on a tie. Run only the selected model for each live second pass. If neither qualifies, require manual checks for off-catalog items.
+
 ---
 
 ## 7. Order source
@@ -229,13 +243,13 @@ In the first two hours, also run version 1's approach on the same clips: 16 fram
 ### P0 starts with the printed receipt
 
 1. **Place the receipt.** With no active order, the phone shows "Place receipt beside bag". When the upright receipt is steady in the preview, the phone automatically sends one full-resolution JPEG to `POST /sessions/{id}/receipt`. It waits for the result before taking another photo.
-2. **Read the whole order.** The backend sends the photo at `detail: original` with the restaurant's catalog IDs, names and variants. The model returns the printed order number and every product line in order, including variant, quantity and matching product ID. It flags cropped receipts and anything unreadable or ambiguous.
-3. **Start packing.** The backend checks the order number and requires at least one item, a unique catalog match for every line and positive whole quantities. It creates the order and sends `MATCHED` followed by the WebSocket `state`. The phone shows the checklist, starts streaming and announces the order number and total quantity once. The packer can begin without tapping the phone.
+2. **Read the whole order.** The backend sends the photo at `detail: original` with the restaurant's catalog IDs, names and variants. Return the order number and each printed name, variant and quantity in receipt order. Distinguish a unique catalog match, a clear product absent from the catalog and an ambiguous match. Flag cropped or unreadable text separately.
+3. **Start packing.** Require an order number, at least one item and positive whole quantities. Keep each clearly identified off-catalog item on this order only with `product_id: null`. Once every line is accounted for, send `MATCHED` followed by WebSocket `state`. The phone starts streaming and announces the order number and total quantity once, including off-catalog items.
 4. **Wait for the next receipt.** After verification the backend clears the active order. The phone stops streaming and waits for the old receipt to leave the capture area before scanning again. For P0, printed order numbers are unique within a packing session. The backend prevents a retry, reconnect or repeat scan from starting the same number twice, even after verification.
 
-### If the receipt cannot be matched
+### If the receipt is incomplete or ambiguous
 
-Keep the order empty. Never skip an uncertain line or guess a variant. Ask the packer to reposition the receipt for another photo. If it still fails, the packer or presenter can enter the order number and select products and quantities from the catalog. The same validation and duplicate checks apply. Manual entry is the fallback only.
+Keep the order empty. Never skip an uncertain line or guess a variant. For example, “Cola” with two possible catalog sizes needs clarification. Ask the packer to reposition the receipt for another photo. If the entire order is available in the catalog, the packer can also enter it by hand. The same duplicate checks apply.
 
 ### Check legibility in the first two hours
 
@@ -265,7 +279,7 @@ Target for a small menu: from the first screenshot to a saved catalog in under t
 
 ### Packaging photos
 
-Menu photos do not identify packaged food: a plated cheeseburger looks nothing like a wrapped one. Branded bottles and cans are usually recognized anyway. Everything else needs one photo of the packaged item before the camera can check it, and the review list marks the products still waiting for one.
+Menu photos do not identify packaged food. A plated cheeseburger looks nothing like a wrapped one. Collect one packaging photo per unbranded catalog item and flag any missing photos for review. A clearly labeled bottle can also be checked without a reference via the off-catalog flow. An unmarked wrapper requires a packer check.
 
 In the demo the presenter photographs one item live. The rest are done beforehand.
 
@@ -323,7 +337,7 @@ Cropping product photos out of the menu images is P1. Until it lands, `menu_imag
 ```
 
 - Unfinished lines are shown in receipt order. Completed lines drop off. If the rest do not fit, the last row reads "+N more". There is no scrolling.
-- Identical products are one line with a counter.
+- Identical products are one line with a counter. Show the printed name and variant for off-catalog items.
 - An alert takes the whole screen until it is resolved.
 
 | Event | Screen | Sound |
@@ -337,6 +351,7 @@ Cropping product photos out of the menu images is P1. Until it lands, `menu_imag
 | Wrong or extra item | Red, full screen | Spoken warning |
 | Missing item | Orange | Spoken product name |
 | Needs a check | Yellow | Spoken request |
+| Unidentified package | Yellow, choose a line or “Nothing added” | “Which item did you pack?” |
 | Order verified | Green, full screen | Success sound |
 
 ### Merchant mode, portrait
@@ -375,19 +390,22 @@ flowchart LR
     P[iPhone app] -->|frames over WebSocket| B[Backend]
     B -->|frame and packaging photos| M[gpt-6.1-terra]
     M -->|answer per frame| R[Counting rules]
+    R -->|unknown item on order with off-catalog lines| B
+    B -->|two frames of unknown item| L[Label check with Terra or Sol]
+    L -->|visible label and variant| R
     R -->|order state| B
     B -->|receipt, state, event, alert| P
     P -->|menu images, receipt photo| B
     B --> C[(Catalog)]
     B -->|receipt and catalog| M
-    M -->|order number and matched lines| B
+    M -->|order number and all receipt lines| B
 ```
 
 | Part | Technology |
 |---|---|
 | Mobile | Flutter, Riverpod, go_router, Dio, `web_socket_channel`, `camera`, `image_picker`, `flutter_tts`, `wakelock_plus` |
 | Backend | Python 3.12, FastAPI, Pydantic |
-| AI | OpenAI Responses API with `gpt-6.1-terra`. The API key stays on the backend. |
+| AI | OpenAI Responses API with `gpt-6.1-terra` for live frames and off-catalog checks. Test `gpt-6.2-sol` for the second pass in replay. The API key stays on the backend. |
 | Storage | The least code that satisfies the contract. No OpenCV in P0. |
 | Tests | Clip replay script, pytest for the counting rules, `flutter analyze` and `flutter test` |
 
@@ -427,6 +445,8 @@ Use photos in `fixtures/receipts/` and rehearse on the mount. Print a different 
 | Scenario | Expected result |
 |---|---|
 | Place receipt #1042 beside the bag | One announcement, all five lines in the order at 0/5 and live packing frames without a tap |
+| Read #1044 with Fanta absent from the seed | `MATCHED`, all five items at 0/5, no catalog change |
+| Read two off-catalog sizes and reconnect | Distinct stable line IDs, quantities and variants preserved. Confirming one leaves the other outstanding. |
 | Obscure the order number, crop a line or use an ambiguous variant | No order or packing frames. Repositioning triggers a fresh read. Manual fallback starts the complete order if needed. |
 | Repeat the upload or reconnect during packing | Same order and counts, no second announcement |
 | Leave #1042 in view after verification, then present it again | No second order |
@@ -445,19 +465,23 @@ Recorded in the first two hours and extended every time a live run fails. Each c
 | 5 | An item carried across the bag without going in | Nothing packed |
 | 6 | Hands or body block the view for a few seconds | Visibility gap, no verification |
 | 7 | A second Coca-Cola goes in | Extra alert |
-| 8 | P1: two cheeseburgers, one after the other | Two adds |
-| 9 | P1: one item in each hand | Two adds |
+| 8 | Pack Fanta Orange 0.5 L with its label visible on #1044 | One second pass and one add after the drop |
+| 9 | Cover the size or show an unmarked wrapper | Ask for confirmation, no automatic credit or verification |
+| 10 | Offer Fanta 1 L for the 0.5 L line, then withdraw it | Flag the mismatch, no credit for the wrong size |
+| 11 | Offer catalog Sprite on #1044 | Immediate wrong-item warning, no second pass |
+| 12 | P1: two cheeseburgers, one after the other | Two adds |
+| 13 | P1: one item in each hand | Two adds |
 
 The replay script runs every clip through the same code path as the WebSocket. It prints the events produced against the events expected, the number of clips passing and the median request time. Run it after every prompt or rule change.
 
-The counting rules also get unit tests on scripted answers, with no API calls.
+Unit-test the counting rules with scripted answers and no API calls. Include timeout followed by a late match, repeated manual confirmation, Finish while waiting and a reply from a previous order. No case may double-count, skip a unit or verify with a pending check.
 
 ### Targets
 
 | Measure | Target |
 |---|---|
 | Demo script, clean runs in rehearsal | 9 of 10 |
-| P0 clips passing | All seven |
+| P0 clips passing | All eleven |
 | Orders verified with a wrong or missing item, across the clips | 0 |
 | Time from item over the bag to spoken alert | Under 5 seconds. Measure at hour 2. |
 | Menu import, products found on the demo screenshots | At least 90% |
@@ -476,7 +500,8 @@ These are targets to check, not results. The measured clip results go in the pit
 | Recognition fails the hour-2 check | The stand first. Then the end-of-pack check below. |
 | The live loop is too slow | Fewer frames per second, smaller frames, Fast mode. Then the end-of-pack check. |
 | A recognition is missed during the live demo | Finish, confirm the item by hand, carry on |
-| The receipt is unreadable or a line cannot be matched | Reposition and rescan. If that fails, enter the complete order from the catalog. |
+| The receipt is unreadable or ambiguous | Reposition and rescan. Manual entry is available for a complete catalog order. |
+| A clearly printed product is absent from the catalog | Keep it on the checklist. Try the two-frame check, then ask the packer if it remains uncertain. |
 | Menu import is not ready or fails on stage | Pre-loaded catalog, said openly |
 | Venue Wi-Fi blocks phone-to-laptop traffic | A phone hotspot for both |
 | AirPlay fails | USB cable and QuickTime Player, New Movie Recording, with the iPhone as the camera |
@@ -496,6 +521,7 @@ These are targets to check, not results. The measured clip results go in the pit
 - No model training.
 - Setup from the menu the restaurant already has.
 - The packer places the receipt beside the bag and packs hands-free. Manual entry is available if the receipt cannot be read.
+- A missing catalog entry stays on the checklist. The app can read a visible package label or ask the packer for confirmation.
 
 Say these plainly, because the judges will ask:
 
@@ -528,8 +554,8 @@ Say these plainly, because the judges will ask:
 Version 1 was `PackCheck-Hackathon-Plan.md`. This README replaces it.
 
 - **Order of work.** Packing recognition comes first and menu import after it. Version 1 spent the first six hours on import and reached a live wrong-item alert at hour 15.
-- **Demo.** The presenter chooses the order from the full catalog. The script works with different order sizes and still demonstrates a wrong item and a missing item.
-- **Recognition.** One question per frame with counting in code, instead of the model counting events across 16-frame windows.
+- **Demo.** The presenter can include an off-catalog product. The script works with different order sizes and still demonstrates a wrong item and a missing item.
+- **Recognition.** One question per frame, a second pass for unknown items on orders with off-catalog lines and counting in code.
 - **Order source.** A full-resolution receipt photo starts the order in P0. Manual entry is the fallback.
 - **Packaging photos.** Required for unbranded items instead of optional.
 - **Menu import.** One model request. No preprocessing, staged progress, blur detection or retry.

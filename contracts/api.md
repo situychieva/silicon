@@ -160,7 +160,7 @@ A **session** is one packer's shift and spans many orders. Live traffic goes ove
 | `POST` | `/sessions/{id}/receipt` | multipart `file`, one full-resolution JPEG | `202` `{"status": "READING"}` |
 | `POST` | `/sessions/{id}/orders` | Manual fallback, see below | `201` `{"order_id": 88}` |
 | `POST` | `/sessions/{id}/verify` | `{}` | `200` `{"verified": true}` or `{"verified": false, "blocking": [Discrepancy]}` |
-| `POST` | `/sessions/{id}/correct` | `{"discrepancy_id": 3, "resolution": "CONFIRM_ADDED" \| "CONFIRM_NOT_ADDED" \| "DISMISS", "product_id": 7}` | `200` WS state payload |
+| `POST` | `/sessions/{id}/correct` | Discrepancy resolution, see [manual confirmation](#manual-confirmation-p0) | `200` WS state payload |
 | `GET` | `/orders?merchant_id=1` | — | `200` `[Order summary]` |
 | `GET` | `/orders/{id}` | — | `200` Order with items, events and discrepancies |
 
@@ -168,9 +168,13 @@ A **session** is one packer's shift and spans many orders. Live traffic goes ove
 
 ### Starting an order (P0)
 
-**Default.** The phone automatically uploads the receipt while the session is idle. A `202` accepts the photo for processing. The backend extracts the printed order number and matches every item, including its variant and quantity, against the merchant's catalog. The [WebSocket receipt messages](ws-packing.md#receipt) report the outcome. Only a complete match creates an order.
+**Default.** The phone automatically uploads the receipt while the session is idle. A `202` accepts the photo for processing. The backend extracts the printed order number and every name, variant and quantity. The [WebSocket receipt messages](ws-packing.md#receipt) report the outcome.
 
-**Manual fallback.** If a receipt cannot be read or matched, the app can submit the complete order to `POST /sessions/{id}/orders`. Each product ID identifies a specific catalog variant.
+- A unique match uses the merchant's catalog product ID.
+- A clearly identified product or variant absent from the catalog becomes an order-only line with `product_id: null`. Preserve the printed name, variant and quantity for [AI fallback](../README.md#off-catalog-items-p0). This creates no product or alias.
+- An incomplete or unreadable receipt fails with `UNREADABLE`. An ambiguous match, such as two possible sizes, fails with `UNMATCHED`. Neither starts an order. An invalid model-supplied ID must never be treated as proof that a product is absent.
+
+**Manual fallback.** The app can submit a complete catalog order to `POST /sessions/{id}/orders`. Each item requires a valid product ID for a specific variant. Only receipt processing can create off-catalog lines.
 
 ```json
 {
@@ -185,6 +189,18 @@ A **session** is one packer's shift and spans many orders. Live traffic goes ove
 }
 ```
 
-Both paths require a nonempty order number, at least one item, valid catalog IDs and positive integer quantities. Invalid manual input returns `422`. Both paths publish the initial `PACKING` state with all packed counts at zero.
+Both paths require a nonempty order number, at least one item and positive integer quantities. Invalid manual input returns `422`. Both paths publish the initial [`PACKING` state](ws-packing.md#state-full-snapshot-the-only-source-of-truth-for-the-ui) with stable `line_id` values and all packed counts at zero.
 
 Allow one receipt read or active order per session. Return `409` if another start is attempted during a read or while an order is active. At creation, atomically enforce uniqueness of `(session_id, number)` across both paths, including verified orders. A duplicate number found during an accepted read produces `FAILED` with reason `DUPLICATE`. A duplicate manual submission returns `409`. Neither changes the existing order.
+
+### Manual confirmation (P0)
+
+Automatic verification and `POST /sessions/{id}/verify` require every expected unit and no outstanding checks. Finish turns a pending AI check into an `UNKNOWN` discrepancy and reports missing lines as `MISSING`. Return `verified: false` with the blocking discrepancies until resolved.
+
+For `POST /sessions/{id}/correct`, identify the discrepancy and send a resolution of `CONFIRM_ADDED`, `CONFIRM_NOT_ADDED` or `DISMISS`. To confirm one packed unit, use its `line_id` from the active order. Existing catalog callers can still send `product_id` instead.
+
+```json
+{"discrepancy_id": 4, "resolution": "CONFIRM_ADDED", "line_id": 25}
+```
+
+For `UNKNOWN`, the packer selects the actual line or sends `CONFIRM_NOT_ADDED` without a line. For `MISSING`, the line must match the discrepancy. Only `CONFIRM_ADDED` credits a unit. Return `422` for an unrelated line, a count above the expected quantity or an attempt to dismiss an unresolved item check. Update counts and reconcile missing lines atomically. A stale or already resolved discrepancy returns `409`. Refresh state without reapplying the correction.
