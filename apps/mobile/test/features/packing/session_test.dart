@@ -21,9 +21,13 @@ void main() {
   late PackingStore store;
   late PackingSession session;
   late List<Cue> cues;
+  late List<String> words;
   final jpeg = Uint8List(3);
   Future<void> start({bool replay = false}) async {
-    session = PackingSession(store, (cue, _) => cues.add(cue), replay: replay);
+    session = PackingSession(store, (cue, said) {
+      cues.add(cue);
+      words.add(said);
+    }, replay: replay);
     await session.load();
   }
 
@@ -43,6 +47,7 @@ void main() {
       Product(name: 'French fries'),
     ]);
     cues = [];
+    words = [];
     await start();
   });
   tearDown(() async {
@@ -56,12 +61,14 @@ void main() {
     'each tap confirms one unit and complete lines cannot be overcounted',
     () async {
       await session.manual('98', {1: 2, 2: 1});
+      words.clear();
       session.markPacked(1);
       expect(session.lines.first.packed, 1);
       session.markPacked(1);
       session.markPacked(1);
       session.markPacked(99);
       expect(session.lines.map((line) => line.packed), [2, 0]);
+      expect(words, ['Cheeseburger, 1 of 2', 'Cheeseburger, 2 of 2']);
       session.markPacked(2);
       await session.saved;
       expect(session.view, isA<VerifiedView>());
@@ -102,7 +109,10 @@ void main() {
     await session.manual('100', {1: 1});
     mockOcr((_) async => throw PlatformException(code: 'recognition'));
     await frame();
-    expect(session.problem, 'Label scanner unavailable');
+    expect(
+      session.problem,
+      'Could not read the label. Tap Retry or check items by hand',
+    );
     expect(session.canAnalyze, isFalse);
     session.finish();
     session.markPacked(1);
@@ -235,7 +245,10 @@ void main() {
       session.removed();
       mockOcr((_) async => throw PlatformException(code: 'image'));
       await session.scan(() async => jpeg);
-      expect(session.problem, 'Receipt scanner unavailable');
+      expect(
+        session.problem,
+        'Text recognition failed on this photo. Tap Retry',
+      );
       expect(await store.used(), isEmpty);
       await session.manual('1042', {2: 1});
       expect(session.lines.single.productId, 2);

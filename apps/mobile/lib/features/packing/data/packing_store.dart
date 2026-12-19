@@ -47,9 +47,10 @@ class PackingStore {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 2,
+        version: 3,
         onUpgrade: (db, oldVersion, _) async {
           if (oldVersion < 2) await _removeSamples(db);
+          if (oldVersion < 3) await _createSettings(db);
         },
         onCreate: (db, _) async {
           await db.execute(
@@ -64,11 +65,16 @@ class PackingStore {
           await db.execute(
             'CREATE UNIQUE INDEX one_active ON orders(active) WHERE active=1',
           );
+          await _createSettings(db);
         },
       ),
     );
     return PackingStore(db, root);
   }
+
+  static Future<void> _createSettings(Database db) => db.execute(
+    'CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)',
+  );
 
   // Only remove unchanged version 1 rows. A user can have a real product
   // with the same name, or may have edited or photographed a sample.
@@ -111,6 +117,21 @@ class PackingStore {
       (await db.query('products', orderBy: 'id')).map(Product.fromRow).toList();
   Future<String> merchant() async =>
       (await db.query('merchant')).firstOrNull?['name'] as String? ?? '';
+
+  /// Speak each item's name as it goes into the bag. On unless turned off.
+  Future<bool> announceItems() async =>
+      (await db.query(
+        'settings',
+        where: 'key=?',
+        whereArgs: [_announceItems],
+      )).firstOrNull?['value'] !=
+      'off';
+  Future<void> setAnnounceItems(bool on) => db.insert('settings', {
+    'key': _announceItems,
+    'value': on ? 'on' : 'off',
+  }, conflictAlgorithm: ConflictAlgorithm.replace);
+  static const _announceItems = 'announce_items';
+
   Future<void> saveCatalog(String name, List<Product> items) async {
     if (items.any((e) => e.name.trim().isEmpty || e.review != null) ||
         items.map((e) => e.key).toSet().length != items.length) {

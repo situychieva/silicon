@@ -118,8 +118,15 @@ void main() {
     await tester.tap(find.byIcon(Icons.add).first);
     await tap('Start order');
     await waitFor('REMAINING');
+    await tester.tap(find.byKey(const Key('toggle-full-camera')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('full-camera')), findsOneWidget);
+    expect(find.text('0/2'), findsOneWidget);
     await tap('Test burger');
     await waitFor('1/2 packed');
+    await tester.tap(find.byKey(const Key('toggle-full-camera')));
+    await tester.pumpAndSettle();
+    expect(find.text('REMAINING'), findsOneWidget);
     await tap('Finish');
     await tap('Test burger');
     await waitFor('Order verified');

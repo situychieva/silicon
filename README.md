@@ -125,7 +125,7 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 
 | Item | Choice |
 |---|---|
-| Phone | iPhone, rear camera, landscape, screen facing the packer |
+| Phone | iPhone, rear camera, landscape on the mount (portrait also works), screen facing the packer |
 | Mount | [REMAX RM-C56 magnetic neck mount](https://www.olx.uz/d/obyavlenie/derzhatel-dlya-semki-ot-pervogo-litsa-pov-remax-rm-c56-ID4hk9o.html), listed at 199,000 UZS |
 | Position | Phone 10–15 cm out from the chest, rear camera tilted 35–45° down. Adjust from real footage. |
 | Feedback | Voice first, full-screen colour second, vibration only if it can be felt on the mount |
@@ -302,6 +302,8 @@ Cropping product photos out of the menu images is P1. Until then the app shows p
 
 These are design targets. The current app shows label hints and requires confirmation by tapping an item or using **Finish**.
 
+Packing also turns to portrait. The camera sits above the remaining list, and alerts show the picture above the words.
+
 ```text
 ┌────────────────────────────────────────────────────┐
 │ ORDER #1042        ██░░░░░░░░░░          1/5 ITEMS │
@@ -356,7 +358,7 @@ These are design targets. The current app shows label hints and requires confirm
 | New order | Order number and checklist | "Order 1042. Five items. Start packing." |
 | Incomplete or ambiguous receipt | Reposition receipt, with manual entry available | Spoken request to reposition |
 | Previously packed receipt | Waiting for next receipt | — |
-| Correct item | Green tick | Short beep |
+| Correct item | Green tick | Short beep and the product name, e.g. "Coca-Cola, 2 of 3". Turn off with **Say item names** on the home screen or the speaker button while packing. Never interrupts a warning. |
 | Wrong or extra item | Red, full screen | Spoken warning |
 | Missing item | Orange | Spoken product name |
 | Needs a check | Yellow | Spoken request |

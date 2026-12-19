@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_tts/flutter_tts.dart';
 import '../data/packing_store.dart';
 import '../domain/packing_view.dart';
 import 'session.dart';
+import 'speech_queue.dart';
 
 final sessionProvider = ChangeNotifierProvider.autoDispose
     .family<PackingSession?, bool>((ref, replay) {
@@ -15,6 +17,11 @@ final sessionProvider = ChangeNotifierProvider.autoDispose
       if (store == null) return null;
       final audio = _Audio();
       ref.onDispose(audio.stop);
+      ref.listen(
+        announceItemsProvider,
+        (_, next) => audio.announceItems = next.value ?? true,
+        fireImmediately: true,
+      );
       final session = PackingSession(store, audio.play, replay: replay);
       unawaited(
         session.load().catchError((Object _) {
@@ -24,19 +31,44 @@ final sessionProvider = ChangeNotifierProvider.autoDispose
       return session;
     });
 
+/// Whether item names are spoken as they go into the bag. On by default.
+final announceItemsProvider = AsyncNotifierProvider<AnnounceItems, bool>(
+  AnnounceItems.new,
+);
+
+class AnnounceItems extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() async =>
+      (await ref.watch(storeProvider.future)).announceItems();
+
+  Future<void> set(bool on) async {
+    state = AsyncData(on);
+    try {
+      await (await ref.read(storeProvider.future)).setAnnounceItems(on);
+    } on Object {
+      /* The choice still applies until the app restarts. */
+    }
+  }
+}
+
 /// What the packing screen shows right now.
 final packingViewProvider = Provider.autoDispose<PackingView>(
   (ref) =>
       ref.watch(sessionProvider(false))?.view ?? const ScanView.searching(),
 );
 
+/// Sounds, vibration and speech for packing cues. See [SpeechQueue] for
+/// which phrase plays when.
 class _Audio {
-  FlutterTts? _voice;
-  void stop() {
-    _voice?.stop();
+  _Audio() {
+    _speech = SpeechQueue(_open);
   }
+  late final SpeechQueue _speech;
+  bool announceItems = true;
 
-  Future<void> play(Cue cue, String words) async {
+  void stop() => _speech.close();
+
+  void play(Cue cue, String words) {
     try {
       if (cue == Cue.warning) {
         unawaited(HapticFeedback.heavyImpact());
@@ -45,14 +77,31 @@ class _Audio {
         unawaited(HapticFeedback.lightImpact());
         unawaited(SystemSound.play(SystemSoundType.click));
       }
-      if (words.isEmpty) return;
-      if (_voice == null) {
-        final voice = _voice = FlutterTts();
-        await voice.setLanguage('en-US');
-      }
-      await _voice!.speak(words);
     } on PlatformException {
-      /* The visual warning remains available. */
+      /* The visual cue remains available. */
     }
+    if (cue == Cue.added && !announceItems) return;
+    _speech.add(cue, words);
   }
+
+  Future<Speaker> _open() async {
+    final voice = FlutterTts();
+    voice.setStartHandler(_speech.started);
+    voice.setCompletionHandler(_speech.ended);
+    voice.setCancelHandler(_speech.ended);
+    voice.setErrorHandler((_) => _speech.ended());
+    await voice.setLanguage('en-US');
+    // Queue on Android too: by default it drops a phrase that is playing.
+    if (Platform.isAndroid) await voice.setQueueMode(1);
+    return _Tts(voice);
+  }
+}
+
+class _Tts implements Speaker {
+  _Tts(this.voice);
+  final FlutterTts voice;
+  @override
+  Future<void> speak(String words) => voice.speak(words);
+  @override
+  Future<void> stop() => voice.stop();
 }

@@ -42,6 +42,7 @@ class ReceiptRead {
     required this.orderNumber,
     required this.lines,
     this.wholeReceiptVisible = true,
+    this.problem,
   });
 
   final String? orderNumber;
@@ -49,6 +50,9 @@ class ReceiptRead {
 
   /// False if the receipt is cut off, so lines may be missing.
   final bool wholeReceiptVisible;
+
+  /// Why the read is incomplete, in words the packer can act on.
+  final String? problem;
 }
 
 enum ReceiptRejection {
@@ -92,45 +96,52 @@ ReceiptCheck validateReceipt(
   ReceiptRead read, {
   required Map<int, CatalogProduct> catalog,
   required Set<String> usedNumbers,
+  bool manual = false,
 }) {
   final number = read.orderNumber?.trim() ?? '';
   if (!read.wholeReceiptVisible) {
-    return const OrderRejected(
+    return OrderRejected(
       ReceiptRejection.unreadable,
-      'Could not read the full receipt',
+      read.problem ?? 'Could not read the full receipt',
     );
   }
   if (number.isEmpty) {
-    return const OrderRejected(ReceiptRejection.unreadable, 'No order number');
+    return OrderRejected(
+      ReceiptRejection.unreadable,
+      manual
+          ? 'Enter an order number'
+          : 'No order number found. Print it as "Order #1042"',
+    );
   }
   if (read.lines.isEmpty) {
-    return const OrderRejected(ReceiptRejection.unreadable, 'No items');
+    return const OrderRejected(ReceiptRejection.unreadable, 'No items found');
   }
   for (final line in read.lines) {
     final q = line.quantity;
     if (q == null || q <= 0) {
       return OrderRejected(
         ReceiptRejection.unreadable,
-        'Unclear quantity for ${line.printedName}',
+        'Unclear quantity for "${line.printedName}"',
       );
     }
     switch (line.match) {
       case ReceiptLineMatch.unreadable:
         return OrderRejected(
           ReceiptRejection.unreadable,
-          'Unreadable line ${line.printedName}',
+          'Unreadable line "${line.printedName}"',
         );
       case ReceiptLineMatch.ambiguous:
         return OrderRejected(
           ReceiptRejection.unmatched,
-          'Unclear product or variant for ${line.printedName}',
+          '"${line.printedName}" matches more than one product or size in '
+          'Restaurant & menu. Print the full name and size',
         );
       case ReceiptLineMatch.catalog:
         // An invalid ID is never proof the item is absent.
         if (line.productId == null || !catalog.containsKey(line.productId)) {
           return OrderRejected(
             ReceiptRejection.unmatched,
-            'Unknown product for ${line.printedName}',
+            'Unknown product "${line.printedName}"',
           );
         }
       case ReceiptLineMatch.offCatalog:
@@ -145,7 +156,8 @@ ReceiptCheck validateReceipt(
   if (usedNumbers.contains(number)) {
     return OrderRejected(
       ReceiptRejection.duplicate,
-      'Order $number was already packed',
+      'Order $number was already used on this phone. '
+      '${manual ? 'Enter a different number' : 'Print a receipt with a new order number'}',
     );
   }
   return OrderAccepted(
@@ -181,6 +193,7 @@ ReceiptCheck validateManualOrder({
   ),
   catalog: catalog,
   usedNumbers: usedNumbers,
+  manual: true,
 );
 
 class _Item {

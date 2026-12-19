@@ -179,11 +179,16 @@ class PackingSession extends ChangeNotifier {
     } on OcrFailure catch (failure) {
       if (token != generation) return;
       pause(switch (failure) {
-        OcrFailure.timeout => 'Receipt scan timed out',
-        OcrFailure.unavailable => 'Receipt scanner unavailable',
+        OcrFailure.timeout => 'Reading the receipt took too long. Tap Retry',
+        OcrFailure.unavailable =>
+          'Text recognition failed on this photo. Tap Retry',
       });
     } catch (_) {
-      if (token == generation) pause('Camera or image unavailable');
+      if (token == generation) {
+        pause(
+          'Could not take the receipt photo. Check camera access in Settings, then tap Retry',
+        );
+      }
     }
   }
 
@@ -265,7 +270,9 @@ class PackingSession extends ChangeNotifier {
         notifyListeners();
       }
     } on OcrFailure {
-      if (token == generation) pause('Label scanner unavailable');
+      if (token == generation) {
+        pause('Could not read the label. Tap Retry or check items by hand');
+      }
     } finally {
       if (token == generation) _readingLabel = false;
     }
@@ -314,7 +321,12 @@ class PackingSession extends ChangeNotifier {
           _labelHint = null;
           _previousLabel = null;
           caption = '${line.label} added';
-          feedback(Cue.added, '');
+          feedback(
+            Cue.added,
+            line.expected == 1
+                ? line.label
+                : '${line.label}, ${line.packed} of ${line.expected}',
+          );
         case ItemRemoved():
           caption = 'Item removed';
         case MissingReminder(:final message):

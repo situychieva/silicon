@@ -54,7 +54,7 @@ void main() {
     expect(orientationCalls.last, ['DeviceOrientation.portraitUp']);
   });
 
-  testWidgets('switches to landscape packing mode and back', (tester) async {
+  testWidgets('switches to packing mode and back', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: PackCheckApp()));
     await tester.pumpAndSettle();
 
@@ -63,6 +63,7 @@ void main() {
     expect(find.text('Scan receipt'), findsOneWidget);
     expect(find.text('On-device OCR'), findsOneWidget);
     expect(orientationCalls.last, [
+      'DeviceOrientation.portraitUp',
       'DeviceOrientation.landscapeLeft',
       'DeviceOrientation.landscapeRight',
     ]);

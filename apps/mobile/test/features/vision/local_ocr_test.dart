@@ -59,7 +59,18 @@ void main() {
       );
       final read = await readLocalReceipt(jpeg: jpeg, catalog: [fries]);
       expect(read.wholeReceiptVisible, isFalse);
+      expect(
+        read.problem,
+        contains(uncertain['left'] == 0 ? 'edge' : 'blurry'),
+      );
     }
+  });
+
+  test('empty receipts prompt the packer to reframe the photo', () async {
+    mockOcr((_) async => []);
+    final read = await readLocalReceipt(jpeg: jpeg, catalog: [fries]);
+    expect(read.wholeReceiptVisible, isFalse);
+    expect(read.problem, contains('No text found'));
   });
 
   test('platform failures are sanitized and never retried', () async {

@@ -7,20 +7,27 @@ const _channel = MethodChannel('packcheck/text_ocr');
 
 enum OcrFailure implements Exception { timeout, unavailable }
 
+/// Menus and label hints can use the readable rows of a partial scan.
+Future<List<String>> readTextRows(Uint8List jpeg) async =>
+    (await recognizeText(jpeg)).rows;
+
+class OcrText {
+  OcrText._(this._boxes);
+  final List<_TextBox> _boxes;
+
+  List<String> get rows => _rows(_boxes);
+
+  /// A receipt must be complete so no ordered item is silently skipped.
+  String? get problem => _problem(_boxes);
+}
+
 /// Only the JPEG crosses the platform channel. The catalog stays in Dart.
-/// A menu draft or label hint may use individual legible rows. A receipt
-/// requires every row to be legible to avoid dropping an ordered item.
-Future<List<String>> readTextRows(
-  Uint8List jpeg, {
-  bool requireComplete = false,
-}) async {
+Future<OcrText> recognizeText(Uint8List jpeg) async {
   try {
     final result = await _channel
         .invokeListMethod<Map<Object?, Object?>>('recognize', jpeg)
         .timeout(const Duration(seconds: 15));
-    final boxes = result!.map(_TextBox.new).toList();
-    if (requireComplete && boxes.any((box) => !box.readable)) return [];
-    return _rows(boxes);
+    return OcrText._(result!.map(_TextBox.new).toList());
   } on TimeoutException {
     throw OcrFailure.timeout;
   } catch (_) {
@@ -43,15 +50,39 @@ class _TextBox {
   double get center => (top + bottom) / 2;
   double get height => bottom - top;
 
-  bool get readable =>
-      text.isNotEmpty &&
-      confidence >= .6 &&
+  bool get clear => text.isNotEmpty && confidence >= .6;
+  bool get inside =>
       0 < left &&
       left < right &&
       right < 1 &&
       0 < top &&
       top < bottom &&
       bottom < 1;
+
+  // An uncertain fragment must invalidate the scan, never disappear from it.
+  bool get readable => clear && inside;
+}
+
+/// Why the recognized text can't be trusted, or null if every piece is clear.
+String? _problem(List<_TextBox> boxes) {
+  if (boxes.isEmpty) {
+    return 'No text found. Put the receipt inside the frame, in good light '
+        'and in focus';
+  }
+  String quote(_TextBox box) => box.text.isEmpty
+      ? ''
+      : ' "${box.text.length > 24 ? '${box.text.substring(0, 23)}…' : box.text}"';
+  final blurry = boxes.where((box) => !box.clear).toList();
+  if (blurry.isNotEmpty) {
+    return '${blurry.length == 1 ? 'Some text is' : '${blurry.length} pieces of text are'}'
+        ' blurry${quote(blurry.first)}. Hold the phone steady with more light';
+  }
+  final edge = boxes.where((box) => !box.inside).firstOrNull;
+  if (edge != null) {
+    return 'Text${quote(edge)} touches the edge of the photo. Move the '
+        'receipt fully inside the frame';
+  }
+  return null;
 }
 
 /// OCR can report the quantity column separately, even after all the names.

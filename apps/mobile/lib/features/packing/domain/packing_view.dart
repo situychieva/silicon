@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// Everything the landscape packing screen can show, one class per screen in
+/// Everything the packing screen can show, one class per screen in
 /// the packing design (`PackCheck-Demo.pdf`).
 ///
 /// The UI renders these and nothing else. Fake mode replays a scripted demo

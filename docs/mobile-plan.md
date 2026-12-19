@@ -22,7 +22,7 @@ The [mobile app](../apps/mobile/README.md) runs the entire packing session on th
 
 | Concern | v0 plan |
 |---|---|
-| Navigation | `go_router` with portrait merchant routes and landscape packing routes |
+| Navigation | `go_router` with portrait merchant routes and packing routes that turn to landscape or portrait |
 | Capture | `image_picker` for menus and packaging, `camera` for receipt stills and packing frames, `wakelock_plus` while packing |
 | Vision | The `packcheck/text_ocr` channel passes one JPEG to Apple Vision or bundled ML Kit. Dart groups the returned boxes into rows and matches them locally. |
 | Local data | Start with an empty SQLite catalog. Save products locally and keep packaging photos in app storage. |

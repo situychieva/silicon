@@ -5,7 +5,8 @@ import '../domain/packing_view.dart';
 import 'bag_camera.dart';
 import 'packing_parts.dart';
 
-/// Order header, bag camera on the left, remaining items on the right.
+/// Order header, then the bag camera and the remaining items: side by side
+/// in landscape, camera on top in portrait.
 class ChecklistScreen extends StatelessWidget {
   const ChecklistScreen({
     super.key,
@@ -40,30 +41,40 @@ class ChecklistScreen extends StatelessWidget {
             Expanded(
               child: Padding(
                 padding: EdgeInsets.only(top: 26 * s, bottom: 14 * s),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Expanded(
-                      flex: 51,
-                      child:
-                          preview ??
-                          BagCamera(
-                            packed: view.packedUnits,
-                            inHand: view.inHand,
-                            scale: s,
-                          ),
-                    ),
-                    SizedBox(width: 40 * s),
-                    Expanded(
-                      flex: 49,
-                      child: _RemainingPanel(
-                        view: view,
-                        scale: s,
-                        photos: photos,
-                        onPacked: onPacked,
-                      ),
-                    ),
-                  ],
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final camera =
+                        preview ??
+                        BagCamera(
+                          packed: view.packedUnits,
+                          inHand: view.inHand,
+                          scale: s,
+                        );
+                    final remaining = _RemainingPanel(
+                      view: view,
+                      scale: s,
+                      photos: photos,
+                      onPacked: onPacked,
+                    );
+                    if (isPortrait(constraints.biggest)) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(flex: 50, child: camera),
+                          SizedBox(height: 20 * s),
+                          Expanded(flex: 50, child: remaining),
+                        ],
+                      );
+                    }
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(flex: 51, child: camera),
+                        SizedBox(width: 40 * s),
+                        Expanded(flex: 49, child: remaining),
+                      ],
+                    );
+                  },
                 ),
               ),
             ),
@@ -259,6 +270,122 @@ class _LineRow extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(onTap: () => onPacked!(line.lineId), child: row),
+    );
+  }
+}
+
+/// The checklist over a full-screen camera: order progress, the next
+/// remaining lines and the caption on a dark card. Shows at most [maxLines]
+/// lines so the camera stays visible; the rest read "+N more".
+class ChecklistOverlay extends StatelessWidget {
+  const ChecklistOverlay({
+    super.key,
+    required this.view,
+    required this.scale,
+    this.onPacked,
+    this.maxLines = 3,
+  });
+
+  final ChecklistView view;
+  final double scale;
+  final ValueChanged<int>? onPacked;
+  final int maxLines;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = scale;
+    const tone = PackTone.overlay;
+    final remaining = view.remaining;
+    final shown = remaining.take(maxLines).toList();
+    final hidden = remaining.length - shown.length;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tone.background,
+        borderRadius: BorderRadius.circular(18 * s),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(18 * s, 4 * s, 18 * s, 12 * s),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            OrderHeader(progress: view.progress, tone: tone, scale: s),
+            SizedBox(height: 6 * s),
+            for (final line in shown)
+              Material(
+                key: ValueKey(line.lineId),
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: onPacked == null ? null : () => onPacked!(line.lineId),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 3 * s),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            line.product.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 22 * s,
+                              fontWeight: FontWeight.w700,
+                              color: tone.foreground,
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: 12 * s),
+                        Text(
+                          '${line.packed}/${line.expected}',
+                          style: TextStyle(
+                            fontSize: 20 * s,
+                            color: tone.foreground.withValues(alpha: .7),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        if (onPacked != null) ...[
+                          SizedBox(width: 8 * s),
+                          Icon(
+                            Icons.add_task,
+                            color: PackColors.scanFrame,
+                            size: 20 * s,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (hidden > 0)
+              Text(
+                '+$hidden more',
+                key: const Key('more-lines'),
+                style: TextStyle(
+                  fontSize: 18 * s,
+                  fontWeight: FontWeight.w600,
+                  color: tone.foreground.withValues(alpha: .7),
+                ),
+              ),
+            SizedBox(height: 6 * s),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                child: Text(
+                  view.caption,
+                  key: ValueKey(view.caption),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 18 * s,
+                    fontWeight: FontWeight.w700,
+                    color: PackColors.scanFrame,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
