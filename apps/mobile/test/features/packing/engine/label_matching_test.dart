@@ -37,6 +37,43 @@ void main() {
     expect(read('Fanta Orange', null), isA<LabelUnclear>());
   });
 
+  test('the right size alone cannot establish the flavor', () {
+    expect(read('Fanta', '500 ml'), isA<LabelUnclear>());
+    expect(
+      read('Fanta', 'Orange 500 ml', variant2: '500 ml'),
+      isA<LabelUnclear>(),
+    );
+    expect(
+      read('Fanta', 'Orange 500 ml', variant2: 'Grape 500 ml'),
+      isA<LabelUnclear>(),
+    );
+  });
+
+  test('the same flavor can appear in the name or the variant', () {
+    expect(
+      read('Fanta', 'Orange 500 ml', name2: 'Fanta Orange', variant2: '0.5 L'),
+      isA<LabelMatchedLine>().having((m) => m.lineId, 'lineId', 5),
+    );
+  });
+
+  test('a combined flavor and size must match the entire variant', () {
+    const lines = [
+      OrderLine(
+        lineId: 1,
+        productId: null,
+        name: 'Fanta',
+        variant: 'Orange 0.5 L',
+        expected: 1,
+      ),
+    ];
+    expect(read('Fanta', '500 ml', lines: lines), isA<LabelUnclear>());
+    expect(read('Fanta', 'Grape 500 ml', lines: lines), isA<LabelNotOnOrder>());
+    expect(
+      read('Fanta', 'Orange 500 ml', variant2: 'Orange 0,5l', lines: lines),
+      isA<LabelMatchedLine>(),
+    );
+  });
+
   test('an unreadable name or a disagreeing view is unclear', () {
     expect(read(null, '500 ml'), isA<LabelUnclear>());
     expect(
