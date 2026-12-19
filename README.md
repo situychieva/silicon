@@ -21,8 +21,9 @@ This is the 24-hour build plan. Prove hands-free packing with a seeded catalog f
 11. [Tests and targets](#11-tests-and-targets)
 12. [Fallbacks](#12-fallbacks)
 13. [Pitch](#13-pitch)
-14. [Repository layout and how we work](#14-repository-layout-and-how-we-work)
-15. [Roadmap](#15-roadmap)
+14. [Tashkent business plan](#14-tashkent-business-plan)
+15. [Repository layout and how we work](#15-repository-layout-and-how-we-work)
+16. [Roadmap](#16-roadmap)
 
 ---
 
@@ -602,7 +603,98 @@ Say these plainly, because the judges will ask:
 
 ---
 
-## 14. Repository layout and how we work
+## 14. Tashkent business plan
+
+**Start with fast-food chains in Tashkent.** A missing drink can cost a restaurant a refund or a second delivery. Test whether catching mistakes before handoff saves enough to pay for PackCheck. Chains can reuse packaging photos and training across branches.
+
+[Tashkent reported 5,678 catering enterprises](https://toshstat.uz/2026/savdo/savdo2.pdf#page=3) on 1 March 2026. The number of eligible branches is unknown. Look for high delivery volume, readable tickets and distinguishable packaging. [EVOS](https://evos.uz/ru/branches), [Les Ailes](https://lesailes.uz/en/tashkent/branch) and [Oqtepa Lavash](https://oqtepalavash.uz/en/filial) are prospects. No pilot partner is confirmed.
+
+**Test 1,200 UZS per cloud check** on orders with frequent or costly mistakes. If on-device recognition proves reliable and affordable, offer **390,000 UZS per branch per month**. At 100 paying branches that would mean **468 million UZS in annual recurring revenue (ARR)**. Prices, adoption, error rates and future costs are assumptions to validate.
+
+| First 90 days | Goal |
+|---|---|
+| Days 1–30 | Interview 15 operators, collect error rates and costs, and recruit two branches. |
+| Days 31–60 | Supervise 2,000 comparable orders. At each branch, compare 500 packed as usual with 500 assisted by PackCheck. |
+| Days 61–90 | Review savings and packing times with managers, test both prices and win one paying branch. |
+
+Keep the private v0 demo on the team's iPhone. Validate live recognition and review privacy before testing real orders. Independent merchant use requires [v1's API proxy](#16-roadmap) with production access controls.
+
+<details>
+<summary>Who to sell to first</summary>
+
+| Priority | Buyer | Reason |
+|---|---|---|
+| First | Fast-food chain operations leads | Standard packaging and repeatable rollout across branches. |
+| Second | Independent restaurants and dark kitchens | Easier access to owners, usually smaller contracts. |
+| Later | Delivery platforms | Broad merchant reach, longer sales cycles. |
+
+</details>
+
+<details>
+<summary>Branch economics and revenue at 10, 50 and 100 branches</summary>
+
+| Per branch per month | Cloud checks | Future on-device subscription |
+|---|---:|---:|
+| Price | 1,200 UZS/check | 390,000 UZS/month |
+| Checks | 500 selected orders | 3,000 orders |
+| Revenue | 600,000 UZS | 390,000 UZS |
+| Recognition per check | ~610 UZS | Target ≤35 UZS |
+| Recognition spend | 305,000 UZS | 105,000 UZS at target |
+| Support allowance | 50,000 UZS | 50,000 UZS |
+| Gross profit after recognition and support | 245,000 UZS | 235,000 UZS |
+| Gross margin | 41% | 60% |
+
+One check covers one bag. The [30-second demo estimate](#expected-api-cost-per-bag) of $0.05 converts to about 610 UZS at [12,168.34 UZS/USD on 18 December 2026](https://cbu.uz/uz/arkhiv-kursov-valyut/json/USD/2026-12-18/). The receipt scan alone cost $0.0186 (~226 UZS). Test local receipt reading and item recognition on the phone, counting cloud fallbacks and retries toward the 35 UZS average. [Delever's kitchen display module](https://delever.io/pricing) lists at 390,000 UZS/month, a local price reference for a different product.
+
+**Revenue and gross profit in millions of UZS** at the volumes above.
+
+| Paying branches | Cloud revenue/month | Cloud gross profit/month | Subscription revenue/month | Subscription gross profit/month | Subscription ARR |
+|---:|---:|---:|---:|---:|---:|
+| 10 | 6 | 2.45 | 3.9 | 2.35 | 46.8 |
+| 50 | 30 | 12.25 | 19.5 | 11.75 | 234 |
+| 100 | 60 | 24.5 | 39 | 23.5 | 468 |
+
+Each scenario assumes every branch uses the same model. ARR equals monthly subscription revenue × 12. Cloud revenue varies with usage. Gross profit excludes overhead and customer acquisition.
+
+</details>
+
+<details>
+<summary>How many mistakes must a branch prevent?</summary>
+
+Assume each prevented error saves **50,000 UZS** in merchant-paid refunds, replacements and redelivery. Divide the monthly fee by savings per error and round up. For expansion, multiply the fee by 1.5 before rounding.
+
+| Monthly threshold | Cloud (500 checks) | Subscription (3,000 checks) |
+|---|---:|---:|
+| Cover the fee | 12 errors | 8 errors |
+| Save at least 1.5× the fee | 18 errors | 12 errors |
+| Required drop in error rate for expansion | 3.6 percentage points | 0.4 percentage points |
+
+At this assumed loss, a branch with fewer than 18 mistakes per 500 selected orders cannot reach the cloud savings target even with perfect detection.
+
+Compare similar baskets and shifts within each branch. Multiply the drop in actual losses per order by monthly eligible orders and deduct extra labor. Count each loss once. Track false alarms and median packing time. If the sample is inconclusive, extend the trial before expanding.
+
+</details>
+
+<details>
+<summary>Three illustrative 90-day cash budgets</summary>
+
+Each option covers 1,000 assisted checks at 610 UZS and a 200,000 UZS [mount allowance](#5-hardware-and-props). Baseline orders use no API calls. Assume no pilot revenue.
+
+| Scenario | Checks + mount | Travel, supplies and contingency | Phone and pay | Total UZS |
+|---|---:|---:|---:|---:|
+| Founder-funded | 810,000 | 1,190,000 | Existing phone, unpaid founders | 2,000,000 |
+| Salaried team | 810,000 | 1,190,000 | 8,000,000 phone + 2 people × 15,000,000 × 3 months | 100,000,000 |
+| Capped experiment | 810,000 | 690,000 | Existing phone, unpaid founders | 1,500,000 |
+
+These are planning allowances. Track founder hours separately. Under the cap, stop new checks before exceeding the budget and report the actual sample size.
+
+</details>
+
+**Expand only if** measured merchant savings reach 1.5× the fee, packing stays within the branch's agreed time limit and gross profit per branch is positive. Repeat across Tashkent, then other Uzbek cities, then Central Asia.
+
+---
+
+## 15. Repository layout and how we work
 
 | Path | Owner | What |
 |---|---|---|
@@ -618,7 +710,7 @@ Say these plainly, because the judges will ask:
 
 ---
 
-## 15. Roadmap
+## 16. Roadmap
 
 - **v0 · Private hackathon demo.** One phone, local state and direct OpenAI calls. P0 and P1 are priorities within v0. Packing comes first, then menu import.
 - **v1 · Public beta.** Replace the direct adapter with `ProxyVisionClient` behind the same interface. Remove key entry from distributed builds. A stateless function holds the OpenAI key, owns prompts and schemas, and enforces access, rate and upload limits. Packing rules stay in Dart.
