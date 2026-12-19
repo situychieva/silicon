@@ -46,6 +46,13 @@ class HomeScreen extends ConsumerWidget {
                 icon: const Icon(Icons.science_outlined),
                 label: const Text('On-device matching (test)'),
               ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const Key('open-vision-key'),
+                onPressed: () => context.push(Routes.visionKey),
+                icon: const Icon(Icons.key_outlined),
+                label: const Text('Vision key'),
+              ),
               const SizedBox(height: 16),
               Text(
                 'API: ${env.apiMode.name} · ${env.apiBaseUrl}',
