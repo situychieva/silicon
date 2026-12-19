@@ -43,10 +43,7 @@ void main() {
       ProviderScope(
         overrides: [
           envProvider.overrideWithValue(
-            Env(
-              apiMode: ApiMode.live,
-              apiBaseUrl: Uri.parse('http://localhost:8000'),
-            ),
+            Env(apiBaseUrl: Uri.parse('http://localhost:8000')),
           ),
           storeProvider.overrideWith((ref) async => store),
         ],

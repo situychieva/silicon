@@ -1,6 +1,6 @@
 # PackCheck mobile (Flutter, iPhone)
 
-The app includes an offline preview, a private live packing mode and local restaurant inventory. The [v0 mobile plan](../../docs/mobile-plan.md) covers merchant setup, the local Dart engine, SQLite and [direct OpenAI vision calls](../../README.md#vision-client) on one private demo phone.
+The app includes live packing and local restaurant inventory. The [v0 mobile plan](../../docs/mobile-plan.md) covers merchant setup, the local Dart engine, SQLite and [direct OpenAI vision calls](../../README.md#vision-client) on one private demo phone.
 
 ## Run
 
@@ -8,21 +8,16 @@ The app includes an offline preview, a private live packing mode and local resta
 cd apps/mobile
 flutter pub get
 
-# Scripted preview (default). Works offline.
-flutter run
+# Private demo build with the OpenAI key (see "Vision key" below).
+flutter run --profile --dart-define-from-file=dart_defines.local.json -d <iphone>
 ```
 
-| Define | Values | Default |
-|---|---|---|
-| `API_MODE` | `fake` \| `live` | `fake` |
-| `API_BASE_URL` | absolute `http(s)://host:port` | `http://localhost:8000` |
-
-A bad value fails at launch. The app never silently falls back to fake data. Run the private demo with `flutter run --profile --dart-define=API_MODE=live -d <iphone>`. The app uses OpenAI directly for recognition and SQLite for order state.
+The app always uses OpenAI directly for recognition and SQLite for order state. There is no offline preview mode. Without a key, recognition and AI import stay paused; manual orders and checks still work.
 
 ### Live rehearsal
 
 1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter a product name and take or choose a clear packaging photo. Tap **Apply**, then **Save**. The restaurant name is optional. Every sampled frame includes the full catalog and available compact references.
-2. For AI import, enter the temporary key first. Select menu screenshots or photograph pages, then read them together. Check flagged prices and variants. **Save** commits the reviewed inventory. Finish an active order before editing the catalog.
+2. For AI import, use a build with the key built in (see below). Select menu screenshots or photograph pages, then read them together. Check flagged prices and variants. **Save** commits the reviewed inventory. Finish an active order before editing the catalog.
 3. Open **Start packing** in landscape. Center a light printed receipt in the guide. Automatic capture uses a local brightness, print and motion heuristic. Use **Capture now** if it misses. Remove and reposition a rejected receipt or choose **Manual order**.
 4. During packing, preview samples are taken at about 4 fps. Every other sample is encoded off the UI thread at up to 960 px and sent for analysis. The header shows capture-to-ordered-result latency. The debug console reports speech latency and token counts. A five-second delay pauses recognition. Check the bag before retrying.
 5. Use **Finish** for missing or uncertain items. Confirm one unit at a time. With no key, manual orders and checks still work. Verified orders appear in **Order history**. Use a fresh receipt number for each rehearsal. Numbers remain reserved in this installation.
@@ -30,22 +25,20 @@ A bad value fails at launch. The app never silently falls back to fake data. Run
 
 Run `flutter test integration_test/manual_order_test.dart -d <simulator>` for the keyless inventory and packing smoke test. The scripted tests do not establish recognition accuracy. Rehearse on physical hardware with labeled footage before relying on automatic checks.
 
-### Vision key (`API_MODE=live`)
+### Vision key
 
-`live` binds the direct OpenAI client. Enter the [temporary key](../../README.md#private-demo-key) at runtime: Home → **Vision key**. Stop mirroring and recording first.
-
-- The field is masked and cleared on submit. The key is saved in the iOS Keychain (`flutter_secure_storage`, this device only, readable only while unlocked, no iCloud sync) and loaded before the first screen, so you enter it once.
-- **Clear key** deletes it. Keychain items survive deleting the app on iOS, so clear it before handing the phone on.
-- It is sent only to `https://api.openai.com/v1/responses`. `API_BASE_URL` is ignored and redirects are never followed.
-- Errors carry only a category and HTTP status. A 401/403 deletes the saved key and asks for re-entry; a rate limit or timeout keeps it.
-
-**Built-in key (private demo phone only).** To skip typing, put the key in `apps/mobile/dart_defines.local.json` (git-ignored via `*.local.json`):
+The app has no key-entry screen: the [temporary key](../../README.md#private-demo-key) is built into the private demo build. Put it in `apps/mobile/dart_defines.local.json` (git-ignored via `*.local.json`):
 
 ```json
-{ "API_MODE": "live", "OPENAI_API_KEY": "sk-..." }
+{ "OPENAI_API_KEY": "sk-..." }
 ```
 
-Then build with `flutter run --profile --dart-define-from-file=dart_defines.local.json -d <iphone>`. The key screen says **Key built into this app**, and the built-in key wins over a saved one. **Clear key** only lasts until relaunch; rebuild without the file to remove it. Anyone with the installed app can extract a built-in key, so never share such a build and revoke the key after the demo.
+Then build with `flutter run --profile --dart-define-from-file=dart_defines.local.json -d <iphone>`. Without the file, live recognition and AI import stay paused; manual orders and checks still work.
+
+- It is sent only to `https://api.openai.com/v1/responses`. `API_BASE_URL` is ignored and redirects are never followed.
+- Errors carry only a category and HTTP status. A 401/403 pauses live calls until relaunch; a rate limit or timeout keeps the key.
+- A key saved in the Keychain by an older build is still loaded when the build has none. It is deleted on a 401/403.
+- Anyone with the installed app can extract a built-in key, so never share such a build and revoke the key after the demo. To change it, edit the file and rebuild.
 
 Never put a key in source, assets, SQLite or preferences. The public beta will use a proxy.
 
@@ -54,7 +47,7 @@ Never put a key in source, assets, SQLite or preferences. The public beta will u
 1. Open `ios/Runner.xcworkspace` in Xcode → **Runner** target → **Signing & Capabilities** → pick your **Team**. A free personal team works, but its builds expire after 7 days.
 2. If `uz.packcheck.app` is already taken under your team, change the bundle ID there.
 3. On the iPhone: Settings → Privacy & Security → **Developer Mode** on, then trust the developer certificate after the first install.
-4. Run `flutter run -d <iphone>` to launch the scripted preview.
+4. Run `flutter run --profile --dart-define-from-file=dart_defines.local.json -d <iphone>`.
 
 ## Check
 
@@ -78,17 +71,10 @@ lib/
     │   ├── domain/ # PackingView: one class per packing screen
     │   │   └── engine/ # pure Dart rules (README §6), receipt checks, frame sequencer, label matching
     │   ├── application/ # session controller and speech
-    │   ├── data/   # capture, SQLite and offline preview
+    │   ├── data/   # capture, camera frame buffers and SQLite
     │   └── ui/     # scan, checklist, alert, final check and verified screens
-    ├── vision/     # VisionClient: scripted fake, direct OpenAI client, Keychain-saved key, key screen
-    └── local_matching/  # on-device MobileCLIP-S0 trial (plan item 16), test only
-        ├── domain/      # CatalogIndex (vectors + top-3 search), run stats
-        ├── data/        # preprocessing, 21 reference views, ONNX encoder, model download, files, JSONL log
-        ├── application/ # index sync, MatchingLab controller
-        └── ui/          # lab screen (portrait), live camera test (landscape)
+    └── vision/     # VisionClient: direct OpenAI client, built-in key, Keychain fallback
 ```
-
-In fake mode, packing mode replays the demo from `PackCheck-Demo.pdf`. Tap the right side of the screen to go forward and the left side to go back. Long-press anywhere to return to the home screen.
 
 Switch between merchant and packing mode with `context.go(...)`, not `push`. Each mode's page locks its orientation when it is built.
 
@@ -98,20 +84,6 @@ Switch between merchant and packing mode with `context.go(...)`, not `push`. Eac
 
 One rule is narrower than README §6: a packed item counts as **removed** only when a pickup starts over the bag. Otherwise a second unit of the same product carried in would look like the first one taken out.
 
-## On-device matching lab (test only)
+## iOS
 
-Home → **On-device matching (test)** runs [mobile plan item 16](../../docs/mobile-plan.md#7-on-device-catalog-matching) on iOS and Android. Its results go only to the screen and a log file. They never change an order.
-
-1. **Model.** Run `tool/fetch_model.sh` before building to bundle the model (the `.onnx` file is git-ignored). Without it, tap *Download model*. This fetches the MobileCLIP-S0 image encoder (ONNX, fp32, 45.5 MB) from Hugging Face. The URL is pinned to a commit and the file is checked by SHA-256. To work offline, copy `mobileclip_s0_vision_fp32.onnx` into the app's Documents folder (Finder → iPhone → Files) and reopen the lab. *CPU* and *Accelerated* (Core ML on iOS, XNNPACK on Android) each get their own index.
-2. **Packaging photos.** The lab has a separate catalog that starts empty. Tap **Add** and provide a name and one clear photo on a plain background for each product.
-3. **Build index.** Each photo becomes the central 60% view plus 20 deterministic variations (rotation, shift, zoom, tilt, appearance). Each view is encoded as one 512-value vector. Only the vectors are stored, one file per merchant, encoder and preprocessing version. A rebuild re-encodes only changed photos.
-4. **Test.**
-   - *Photos* runs frames exported from recorded clips.
-   - *Live* analyzes the white square of the camera image twice a second and shows the top three products, scores, lead, latency (median and p95) and dropped frames.
-   - If the crop thumbnail looks sideways, use the rotate button.
-
-Logs are JSONL files with one line per analyzed frame (`seq`, `ts`, top three with scores, lead, timings), plus battery level every minute:
-- iOS: `Documents/local-matching/logs/`
-- Android: `adb pull /sdcard/Android/data/uz.packcheck.packcheck/files/local-matching/logs`
-
-iOS needs 16.0 or later and uses Swift Package Manager for ONNX Runtime. The speech plugin uses CocoaPods alongside Swift Package Manager.
+iOS needs 16.0 or later. Plugins resolve through Swift Package Manager where they support it; the speech plugin uses CocoaPods alongside it.

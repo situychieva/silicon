@@ -5,8 +5,8 @@ For the [private v0 demo](../README.md#3-schedule), one iPhone runs the packing 
 ## 0. Working rules
 
 - Keep each feature small and leave `main` runnable on iPhone. Use `mobile/<nn>-<feature>` branches and the `[mobile]` title prefix. Run `flutter analyze` and `flutter test`.
-- Keep the [scripted preview](../apps/mobile/README.md) runnable without a network. Test real counting with scripted observations through the same Dart engine as live packing. Never switch a failed live run to fake data.
-- Use a [temporary key saved in the phone's Keychain](../README.md#private-demo-key) on the developer's demo phone. Keep this build private. No PackCheck sign-in, proxy, remote session or server database in v0.
+- The app has no offline preview mode. Test real counting with scripted observations through the same Dart engine as live packing. Never switch a failed live run to fake data.
+- Use a [temporary key built into the private build](../README.md#private-demo-key) on the developer's demo phone. Keep this build private. No PackCheck sign-in, proxy, remote session or server database in v0.
 - One Riverpod controller owns the session. Screens render `PackingView` and send actions to the controller. Only the pure Dart engine changes counts or decides verification.
 
 ## 1. Monorepo layout
@@ -29,7 +29,7 @@ For the [private v0 demo](../README.md#3-schedule), one iPhone runs the packing 
 | Rules | Pure Dart consumes validated observations, timer ticks and manual actions. It returns updated state and feedback events. |
 | Session | Riverpod serializes changes, persists them in SQLite and exposes the current view. Keep session state independent of the screen lifecycle. |
 | Feedback | Native iOS speech through `flutter_tts`, `HapticFeedback` and short sounds. Play once per event, never on a widget rebuild. |
-| Config | Keep `API_MODE=fake` as the default. The private `API_MODE=live` build prompts for the key at runtime. The direct client ignores the scaffold's configurable `API_BASE_URL`. |
+| Config | The app always runs live. The private build takes the key from `dart_defines.local.json` at build time; there is no key-entry screen. The direct client ignores the scaffold's configurable `API_BASE_URL`. |
 
 Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP dependencies. Put the camera and replay sources, session storage and observation adapters behind interfaces. Keep the existing `packingViewProvider` as the screen's entry point. Replace the live waiting placeholder with views derived from the local session.
 
@@ -108,7 +108,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 ## 6. Mobile acceptance checklist
 
-- [ ] The scripted preview runs with the network off. Live mode reports configuration and request errors without switching to the script.
+- [ ] Live mode reports configuration and request errors without switching to the script.
 - [ ] No key is bundled, persisted, printed or included in error messages. The direct client never sends credentials to a custom base URL or redirect target.
 - [ ] Missing or rejected keys stop live requests. After relaunch, local progress is available before private key entry. Re-entry resumes the same order without a second announcement.
 - [ ] Placing receipt #1042 starts the five-item checklist and spoken prompt hands-free. No packing frames leave the phone before the order starts.
@@ -125,6 +125,8 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 - [ ] Run the full script without a laptop, then through AirPlay by hour 18.
 
 ## 7. On-device catalog matching
+
+The v0 test lab for this item was removed from the app on 2026-12-19. Rebuild it when the trial starts.
 
 Item 16 tests whether MobileCLIP-S0 can narrow the [full catalog](../README.md#on-device-catalog-matching) to three candidates while the packer works. Start with recorded frames, then run beside the live stream with local results visible only in the test log. Use the same locally sampled frames as the live vision client.
 

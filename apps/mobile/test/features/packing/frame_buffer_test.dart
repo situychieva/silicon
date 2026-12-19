@@ -1,0 +1,112 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:packcheck/features/packing/data/frame_buffer.dart';
+
+/// Smooth gradients plus a different blue level per quadrant, so both
+/// orientation and position errors show up.
+img.Image _testImage(int width, int height) {
+  final image = img.Image(width: width, height: height);
+  for (var y = 0; y < height; y++) {
+    for (var x = 0; x < width; x++) {
+      final quadrant = (x < width / 2 ? 0 : 1) + (y < height / 2 ? 0 : 2);
+      image.setPixelRgb(
+        x,
+        y,
+        (255 * x / (width - 1)).round(),
+        (255 * y / (height - 1)).round(),
+        quadrant * 80,
+      );
+    }
+  }
+  return image;
+}
+
+FrameBuffer _bgra(img.Image image) {
+  final bytes = Uint8List(image.width * image.height * 4);
+  for (final p in image) {
+    final i = (p.y * image.width + p.x) * 4;
+    bytes[i] = p.b.toInt();
+    bytes[i + 1] = p.g.toInt();
+    bytes[i + 2] = p.r.toInt();
+    bytes[i + 3] = 255;
+  }
+  return FrameBuffer(
+    width: image.width,
+    height: image.height,
+    format: FrameFormat.bgra8888,
+    planes: [FramePlane(bytes: bytes, bytesPerRow: image.width * 4)],
+  );
+}
+
+/// Android-style YUV_420_888 with interleaved chroma (pixel stride 2).
+FrameBuffer _yuv(img.Image image) {
+  final w = image.width;
+  final h = image.height;
+  final y = Uint8List(w * h);
+  final cw = w ~/ 2;
+  final ch = h ~/ 2;
+  final u = Uint8List(cw * ch * 2);
+  final v = Uint8List(cw * ch * 2);
+  for (final p in image) {
+    final r = p.r, g = p.g, b = p.b;
+    y[p.y * w + p.x] = (0.299 * r + 0.587 * g + 0.114 * b).round().clamp(
+      0,
+      255,
+    );
+    if (p.x.isEven && p.y.isEven) {
+      final i = (p.y ~/ 2) * cw * 2 + (p.x ~/ 2) * 2;
+      u[i] = (128 - 0.168736 * r - 0.331264 * g + 0.5 * b).round().clamp(
+        0,
+        255,
+      );
+      v[i] = (128 + 0.5 * r - 0.418688 * g - 0.081312 * b).round().clamp(
+        0,
+        255,
+      );
+    }
+  }
+  return FrameBuffer(
+    width: w,
+    height: h,
+    format: FrameFormat.yuv420,
+    planes: [
+      FramePlane(bytes: y, bytesPerRow: w, bytesPerPixel: 1),
+      FramePlane(bytes: u, bytesPerRow: cw * 2, bytesPerPixel: 2),
+      FramePlane(bytes: v, bytesPerRow: cw * 2, bytesPerPixel: 2),
+    ],
+  );
+}
+
+void main() {
+  test('BGRA frames read back the original colors', () {
+    final image = _testImage(64, 36);
+    final read = pixelReader(_bgra(image));
+    final rgb = Int32List(3);
+    for (final (x, y) in [(0, 0), (63, 0), (10, 30), (63, 35)]) {
+      read(x, y, rgb);
+      final p = image.getPixel(x, y);
+      expect(rgb, [p.r, p.g, p.b], reason: '($x, $y)');
+    }
+  });
+
+  test('YUV frames convert to the same colors as BGRA frames', () {
+    final image = _testImage(64, 36);
+    final bgra = pixelReader(_bgra(image));
+    final yuv = pixelReader(_yuv(image));
+    final a = Int32List(3), b = Int32List(3);
+    var sum = 0, n = 0;
+    for (var y = 0; y < 36; y++) {
+      for (var x = 0; x < 64; x++) {
+        bgra(x, y, a);
+        yuv(x, y, b);
+        for (var c = 0; c < 3; c++) {
+          sum += (a[c] - b[c]).abs();
+          n++;
+        }
+      }
+    }
+    expect(sum / n, lessThan(6));
+  });
+}

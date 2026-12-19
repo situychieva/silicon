@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/env.dart';
 import '../packing/data/packing_store.dart';
 import '../vision/application/vision_providers.dart';
 import '../vision/domain/vision_client.dart';
@@ -178,7 +177,6 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final live = ref.watch(envProvider).apiMode == ApiMode.live;
     final keyReady = ref.watch(apiKeyProvider).hasKey;
     final groups = <String, List<Product>>{};
     for (final p in _items) {
@@ -226,9 +224,9 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                     'Import menu',
                     style: Theme.of(context).textTheme.titleLarge,
                   ),
-                  if (!live || !keyReady)
-                    Text(
-                      live ? 'Enter a Vision key on Home before importing.' : 'AI import requires a private live build. You can edit products here.',
+                  if (!keyReady)
+                    const Text(
+                      'This build has no OpenAI key. Rebuild with dart_defines.local.json to import.',
                     ),
                   Wrap(
                     spacing: 10,
@@ -280,7 +278,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                       ),
                     ),
                     FilledButton(
-                      onPressed: live && keyReady ? _import : null,
+                      onPressed: keyReady ? _import : null,
                       child: Text(
                         _busy
                             ? 'Processing…'
