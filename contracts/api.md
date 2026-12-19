@@ -157,9 +157,32 @@ A **session** is one packer's shift and spans many orders. Live traffic goes ove
 |---|---|---|---|
 | `POST` | `/sessions` | `{"merchant_id": 1}` | `201` `{"id": 12, "status": "ACTIVE", "ws_path": "/ws/packing/12"}` |
 | `GET` | `/sessions/{id}` | — | `200` `{"id": 12, "status": "ACTIVE", "state": <WS state payload>}` |
+| `POST` | `/sessions/{id}/receipt` | multipart `file`, one full-resolution JPEG | `202` `{"status": "READING"}` |
+| `POST` | `/sessions/{id}/orders` | Manual fallback, see below | `201` `{"order_id": 88}` |
 | `POST` | `/sessions/{id}/verify` | `{}` | `200` `{"verified": true}` or `{"verified": false, "blocking": [Discrepancy]}` |
 | `POST` | `/sessions/{id}/correct` | `{"discrepancy_id": 3, "resolution": "CONFIRM_ADDED" \| "CONFIRM_NOT_ADDED" \| "DISMISS", "product_id": 7}` | `200` WS state payload |
 | `GET` | `/orders?merchant_id=1` | — | `200` `[Order summary]` |
 | `GET` | `/orders/{id}` | — | `200` Order with items, events and discrepancies |
 
 `Discrepancy` is defined in [`ws-packing.md`](ws-packing.md).
+
+### Starting an order (P0)
+
+**Default.** The phone automatically uploads the receipt while the session is idle. A `202` accepts the photo for processing. The backend extracts the printed order number and matches every item, including its variant and quantity, against the merchant's catalog. The [WebSocket receipt messages](ws-packing.md#receipt) report the outcome. Only a complete match creates an order.
+
+**Manual fallback.** If a receipt cannot be read or matched, the app can submit the complete order to `POST /sessions/{id}/orders`. Each product ID identifies a specific catalog variant.
+
+```json
+{
+  "number": "1042",
+  "items": [
+    {"product_id": 3, "quantity": 1},
+    {"product_id": 5, "quantity": 1},
+    {"product_id": 7, "quantity": 1}
+  ]
+}
+```
+
+Both paths require a nonempty order number, at least one item, valid catalog IDs and positive integer quantities. Invalid manual input returns `422`. Both paths publish the initial `PACKING` state with all packed counts at zero.
+
+Allow one receipt read or active order per session. Return `409` if another start is attempted during a read or while an order is active. At creation, atomically enforce uniqueness of `(session_id, number)` across both paths, including verified orders. A duplicate number found during an accepted read produces `FAILED` with reason `DUPLICATE`. A duplicate manual submission returns `409`. Neither changes the existing order.

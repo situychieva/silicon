@@ -1,6 +1,6 @@
 # PackCheck
 
-AI-powered delivery packing assistant. A packer wears an iPhone on a neck mount. The app knows the order, watches the packing, and speaks up when a wrong item goes in or something is missing, before the bag is handed off. A merchant sets up by importing the menu they already have from screenshots or photos.
+AI-powered delivery packing assistant. A packer wears an iPhone on a neck mount and places the printed receipt beside the bag. The app reads the order, watches the packing, and speaks up if a wrong item goes in or something is missing before handoff. A merchant sets up by importing the menu they already have from screenshots or photos.
 
 This README is the team plan for the 24 hours, version 2. It is ordered by risk: packing recognition is built and proven first, and menu import follows once the core works. [Section 15](#15-what-changed-from-version-1) lists what changed from version 1 and what that asks of each owner.
 
@@ -28,21 +28,20 @@ This README is the team plan for the 24 hours, version 2. It is ordered by risk:
 
 This script is the definition of done for P0. Anything it does not need waits.
 
-**Order:** Cheeseburger ×1, French fries ×1, Coca-Cola ×1. A Sprite sits on the counter as the wrong item.
+**Order #1042** includes a cheeseburger, French fries and a Coca-Cola, one of each. A Sprite sits on the counter as the wrong item.
 
 | Step | The packer | The app |
 |---|---|---|
-| 1 | Starts the order | Shows three lines to pack |
+| 1 | Places the printed receipt beside the empty bag | Reads the receipt, shows the checklist and says "Order 1042. Three items. Start packing." |
 | 2 | Puts the cheeseburger in the bag | Ticks it, short beep |
 | 3 | Moves the Sprite toward the bag | Red screen, says "Sprite is not on this order" |
 | 4 | Puts the Sprite back, or takes it out of the bag | Clears the alert |
 | 5 | Puts the Coca-Cola in | Ticks it |
 | 6 | Pauses as if finished | After a few seconds says "French fries still missing" |
 | 7 | Puts the fries in | Green "Order verified" |
+| 8 | Takes the bag and receipt away | Waits for the next receipt in the same session |
 
-That is four recognitions, or five if the Sprite was dropped in. Version 1's script needed eight in a row, which at 90% each is a clean run 43% of the time. The bar here is the script running clean in 9 of 10 rehearsals.
-
-In step 1 the order is entered in the app (P0) or read from the printed ticket beside the bag (P1).
+One receipt read is followed by four item recognitions, or five if the Sprite was dropped in. A clean run goes from receipt to verification without touching the phone. The target is 9 clean runs in 10 rehearsals.
 
 The pitch has three parts:
 
@@ -56,11 +55,11 @@ The pitch has three parts:
 
 ### P0: must work live
 
-1. Frames from the worn iPhone reach the backend (mobile plan items 1, 2, 8, 9).
+1. Placing a receipt starts one order hands-free. The worn iPhone then streams packing frames to the backend (mobile plan items 1, 2, 8, 9).
 2. The four demo products are recognized in the packer's hands: cheeseburger, fries, Coca-Cola, Sprite.
 3. The checklist updates on its own from server state (item 10).
 4. Wrong, extra and missing items raise a spoken, full-screen alert (item 11).
-5. An order can be started by hand from the catalog.
+5. An unreadable or unmatched receipt prompts a rescan or manual catalog entry. A partial read never starts packing.
 6. The order verifies itself when complete. Finish and manual confirmation are the escape hatch when a recognition is missed (item 12).
 7. A recorded backup video of the full script.
 
@@ -70,11 +69,10 @@ For P0 the catalog is four products with packaging photos, loaded from a seed fi
 
 1. Menu import from screenshots and photos, review, save (items 3 to 6).
 2. Packaging photos taken in the app (item 7).
-3. Order read from the printed ticket.
-4. Six to ten products, and two or more of the same item in one order.
-5. Product photos cropped out of the menu images.
-6. End-of-pack check of the whole clip ([section 12](#12-fallbacks)).
-7. Order history (item 14).
+3. Six to ten products, and two or more of the same item in one order.
+4. Product photos cropped out of the menu images.
+5. End-of-pack check of the whole clip ([section 12](#12-fallbacks)).
+6. Order history (item 14).
 
 ### Cut or shrunk
 
@@ -85,7 +83,7 @@ For P0 the catalog is four products with packaging photos, loaded from a seed fi
 | Dedupe algorithm across screenshots | All images go in one request and the model returns one deduplicated list. |
 | 16-frame windows, with the model judging `ADD` and `REMOVE` | One small question per frame. Counting is done by rules in code ([section 6](#6-packing-recognition)). |
 | Removal and bag-closing detection by vision | Rules: a packed item seen in hand again is removed, and an idle timer says what is missing. |
-| Receipt read from the video stream | Manual order entry first, then one full-resolution photo of the ticket ([section 7](#7-order-source)). |
+| Receipt read from the video stream | One full-resolution receipt photo starts the order. Manual entry is the fallback ([section 7](#7-order-source)). |
 | 12 tables, order history, aliases | Whatever storage satisfies the contract with the least code. No history in P0. |
 | Three checklist layouts for large orders | Unfinished lines in receipt order, then "+N more". |
 
@@ -97,10 +95,10 @@ For P0 the catalog is four products with packaging photos, loaded from a seed fi
 
 | Hours | Mobile | AI | Backend | Done when |
 |---|---|---|---|---|
-| 0–2 | Scaffold running on the iPhone, frame-capture spike (items 1, 2) | Record about ten clips at chest height with real packaging. Run frames through the model with both prompt styles. Measure accuracy and request time. | WebSocket endpoint that accepts frames and sends a scripted `state`. Clip replay script. Seeded catalog. | The go/no-go below is answered |
-| 2–5 | Packing shell, frame streaming, checklist on live `state` (items 8, 9, 10). A debug button starts the demo order. | Per-frame prompt and schema settled. Packaging reference photos taken. | Counting rules and order state. Manual order start. | A live frame from the worn phone ticks a line and the phone speaks |
-| 5–11 | Alerts and feedback, verification loop, order entry screen (items 11, 12) | Tune on clips and live runs. Every live failure becomes a clip. | Idle reminder, removal rule, blocked-view rule. Then the menu-import endpoint. | The demo script passes five times in a row on the wearable, and the first backup video is recorded |
-| 11–15 | Restaurant setup, menu batch, upload, review, packaging photos (items 3 to 7, trimmed as in [section 8](#8-menu-import)) | Menu extraction prompt. Ticket prompt. | Catalog save. Ticket photo to order. | A restaurant is imported from screenshots and one of its orders is packed |
+| 0–2 | Scaffold, full-resolution receipt capture and frame-capture spike (items 1, 2) | Calibrate receipt type size. Record about ten clips at chest height with real packaging. Compare both prompts for accuracy and request time. | Seed catalog. Script `receipt` and `state` messages. Accept frames and build clip replay. | The demo receipt is legible from the mount and the go/no-go below is answered |
+| 2–5 | Automatic receipt capture and upload, spoken start, streaming and checklist (items 8, 9, 10) | Extract receipt lines against the catalog. Settle the per-frame prompt and take packaging photos. | Validate the receipt, prevent duplicate starts, publish order state and count items. | A printed receipt starts the order and a live frame ticks a line |
+| 5–11 | Rescan and manual fallback, alerts, verification and reset (items 8, 11, 12) | Tune on clips and live runs. Save failed reads and packing clips for replay. | Manual fallback, idle reminder, removal and blocked-view rules, reset after verification. Then menu import. | The hands-free script passes five times in a row on the wearable, and the first backup video is recorded |
+| 11–15 | Restaurant setup, menu batch, upload, review, packaging photos (items 3 to 7, trimmed as in [section 8](#8-menu-import)) | Menu extraction prompt. | Catalog save. | A receipt starts an order against the imported catalog |
 | 15–18 | Integration and polish on the demo path only (item 13) | Accuracy numbers for the pitch | Error handling on the demo path | A full run-through works on the device and on the mirrored screen. **Freeze at 18.** |
 | 18–24 | Rehearsals and demo mode (item 15) | Re-record the backup video | Pitch | Ten rehearsals, the script clean in nine |
 
@@ -114,9 +112,9 @@ Record the backup video the first time the script works end to end, and replace 
 
 | Owner | Owns |
 |---|---|
-| Mobile | The app: camera to frames, `state` to screen and voice. [`docs/mobile-plan.md`](docs/mobile-plan.md). |
-| AI | Frame to observation: prompts, schemas, model settings. The clip set and the accuracy numbers. |
-| Backend | Observations to events to order state: counting rules, WebSocket, REST, storage. The replay script. |
+| Mobile | Automatic receipt capture, fallback entry, camera streaming, screen and voice. [`docs/mobile-plan.md`](docs/mobile-plan.md). |
+| AI | Receipt extraction, catalog matching, frame observations, prompts and schemas. The clip set and the accuracy numbers. |
+| Backend | Validate receipt matches, prevent duplicate orders and maintain order state. Counting rules, WebSocket, REST, storage and replay. |
 | Logistics | The mount, real packaging, a rigid paper bag, printed tickets, the backup video, the pitch deck. |
 
 Logistics had no owner in version 1. Name one person now. The packaging is needed in the first hour, because the clips depend on it.
@@ -165,7 +163,7 @@ Logistics had no owner in version 1. Name one person now. The packaging is neede
 2. The backend sends sampled frames to `gpt-6.1-terra`, one frame per request, with one small question.
 3. Rules in code turn the answers into events, and events into the order state the phone renders.
 
-The model gets the product names and packaging photos. It never gets the order, so it cannot report what it expects to see.
+The packing prompt gets the product names and packaging photos. It never gets the extracted order, so it cannot report what it expects to see.
 
 ### The question per frame
 
@@ -228,17 +226,20 @@ In the first two hours, also run version 1's approach on the same clips: 16 fram
 
 ## 7. Order source
 
-### P0: order entry in the app
+### P0 starts with the printed receipt
 
-The packer or presenter picks products and quantities from the catalog and starts the order. This is also the fallback whenever a ticket cannot be read.
+1. **Place the receipt.** With no active order, the phone shows "Place receipt beside bag". When the upright receipt is steady in the preview, the phone automatically sends one full-resolution JPEG to `POST /sessions/{id}/receipt`. It waits for the result before taking another photo.
+2. **Read the whole order.** The backend sends the photo at `detail: original` with the restaurant's catalog IDs, names and variants. The model returns the printed order number and every product line in order, including variant, quantity and matching product ID. It flags cropped receipts and anything unreadable or ambiguous.
+3. **Start packing.** The backend checks the order number and requires at least one item, a unique catalog match for every line and positive whole quantities. It creates the order and sends `MATCHED` followed by the WebSocket `state`. The phone shows the checklist, starts streaming and announces the order number and total quantity once. The packer can begin without tapping the phone.
+4. **Wait for the next receipt.** After verification the backend clears the active order. The phone stops streaming and waits for the old receipt to leave the capture area before scanning again. For P0, printed order numbers are unique within a packing session. The backend prevents a retry, reconnect or repeat scan from starting the same number twice, even after verification.
 
-### P1: the printed ticket beside the bag
+### If the receipt cannot be matched
 
-- **Not from the frame stream.** From chest height a 960-pixel frame covers about 80 cm of counter, so a 2–3 mm receipt character is about 3 pixels tall. That is an estimate from the geometry, not a measurement.
-- **One full-resolution photo instead.** While no order is active, the app sends a full-resolution still. Once the order is matched it switches to streaming. The packer does nothing extra. How the app takes that still is the mobile owner's call.
-- **Calibrate the type size.** Even a 12-megapixel still gives only about 12 pixels per character. In the first two hours, print the demo order at 10, 14, 18 and 24 pt, photograph it from chest height, and note the smallest size the model reads correctly. The demo ticket uses that size.
-- **No matching code.** The request includes the catalog names and ids, and the model returns a product id and a quantity per line. A line it cannot match comes back empty, and the order falls back to entry in the app.
-- **Details.** Send the still with `detail: original`. Keep the ticket upright in the camera's view, because rotated text is a documented weak spot.
+Keep the order empty. Never skip an uncertain line or guess a variant. Ask the packer to reposition the receipt for another photo. If it still fails, the packer or presenter can enter the order number and select products and quantities from the catalog. The same validation and duplicate checks apply. Manual entry is the fallback only.
+
+### Check legibility in the first two hours
+
+At chest height a 960-pixel packing frame covers about 80 cm of counter, leaving roughly 3 pixels per 2–3 mm character. That estimate is why the app takes a separate still. Print the demo order at 10, 14, 18 and 24 pt, photograph each from the mount and use the smallest size that reliably gives the correct number and every line.
 
 ---
 
@@ -327,6 +328,11 @@ Cropping product photos out of the menu images is P1. Until it lands, `menu_imag
 
 | Event | Screen | Sound |
 |---|---|---|
+| Waiting for an order | Place receipt beside bag | — |
+| Reading receipt | Reading receipt… | — |
+| New order | Order number and checklist | "Order 1042. Three items. Start packing." |
+| Incomplete or ambiguous receipt | Reposition receipt, with manual entry available | Spoken request to reposition |
+| Previously packed receipt | Waiting for next receipt | — |
 | Correct item | Green tick | Short beep |
 | Wrong or extra item | Red, full screen | Spoken warning |
 | Missing item | Orange | Spoken product name |
@@ -358,7 +364,7 @@ Cropping product photos out of the menu images is P1. Until it lands, `menu_imag
 └────────────────────────────────────┘
 ```
 
-Merchant mode also holds the restaurant name, the menu upload and the order entry screen.
+Merchant mode also holds the restaurant name and menu upload. "Save & start packing" opens the receipt scanner. Manual order entry is available from the failed scan screen.
 
 ---
 
@@ -370,9 +376,11 @@ flowchart LR
     B -->|frame and packaging photos| M[gpt-6.1-terra]
     M -->|answer per frame| R[Counting rules]
     R -->|order state| B
-    B -->|state, event, alert| P
-    P -->|menu images, ticket photo| B
+    B -->|receipt, state, event, alert| P
+    P -->|menu images, receipt photo| B
     B --> C[(Catalog)]
+    B -->|receipt and catalog| M
+    M -->|order number and matched lines| B
 ```
 
 | Part | Technology |
@@ -390,29 +398,39 @@ flowchart LR
 
 Both are **drafts** until mobile and backend sign off in the first two hours. The backend owns the order state: the phone renders what the server sends and never counts on its own.
 
-### Contract changes this plan needs
+The P0 drafts cover both ways to start an order. `POST /sessions/{id}/receipt` accepts one full-resolution JPEG. `POST /sessions/{id}/orders` is the manual fallback. Both use the same session and publish the new checklist through WebSocket `state`.
 
-These are proposals. They take effect through a `[contracts]` PR once both sides agree.
+### Remaining contract proposals
+
+The remaining changes take effect through a `[contracts]` PR once both sides agree.
 
 `contracts/api.md`:
 
-- **Add `POST /sessions/{id}/orders`** to start an order by hand. Body: `{"number": "1042", "items": [{"product_id": 3, "quantity": 1}]}`. The new order arrives as a WebSocket `state`.
-- **Add `POST /sessions/{id}/receipt`** (multipart, one full-resolution JPEG) to read the ticket. `receipt` messages report progress and a `state` follows a match. P1.
 - **Menu imports.** `progress` carries `images_total`, `images_done` and, at the end, `products_found`. `stage` is `ANALYZING`, then `DONE`. There is no `BLURRY` status and no `duplicates_merged`. `/retry` and `POST /menu-imports/{id}/images` are not built in P0.
 - **Confirm.** A repeated `/confirm` on an import that is already saved returns the saved products. That gives the idempotency the app relies on without storing keys.
 - **Photos.** `menu_image_url`, `thumbnail_url` and an import item's `image_url` are empty until photo cropping lands.
 - **Order history.** `GET /orders` and `GET /orders/{id}` are P1.
 
-`contracts/ws-packing.md` keeps its shape:
+For `contracts/ws-packing.md` the remaining proposals concern packing feedback.
 
-- `order` stays `null` until an order is started by hand or a ticket is matched.
 - `BAG_CLOSING` is not sent in P0. The missing-item reminder arrives as an `alert` of kind `MISSING`.
 - For a `WRONG` item, `expected_product_id` is the unfinished line in the same category, or empty.
-- The phone keeps sending about 4 frames a second. The backend decides how many to analyze.
 
 ---
 
 ## 11. Tests and targets
+
+### P0 receipt checks
+
+Use photos in `fixtures/receipts/` and rehearse on the mount. Print a different order number for each run in the same session.
+
+| Scenario | Expected result |
+|---|---|
+| Place receipt #1042 beside the bag | One announcement, the correct three lines at 0/3 and live packing frames without a tap |
+| Obscure the order number, crop a line or use an ambiguous variant | No order or packing frames. Repositioning triggers a fresh read. Manual fallback starts the complete order if needed. |
+| Repeat the upload or reconnect during packing | Same order and counts, no second announcement |
+| Leave #1042 in view after verification, then present it again | No second order |
+| Replace it with #1043 | A new checklist with zero packed items in the same session |
 
 ### The clip set
 
@@ -443,7 +461,8 @@ The counting rules also get unit tests on scripted answers, with no API calls.
 | Orders verified with a wrong or missing item, across the clips | 0 |
 | Time from item over the bag to spoken alert | Under 5 seconds. Measure at hour 2. |
 | Menu import, products found on the demo screenshots | At least 90% |
-| Ticket read at the calibrated type size | Correct on every prepared ticket |
+| Readable receipts at the calibrated type size | Correct order number, products, variants and quantities on every prepared receipt |
+| Partial or duplicate orders started in receipt checks | 0 |
 
 These are targets to check, not results. The measured clip results go in the pitch.
 
@@ -457,7 +476,7 @@ These are targets to check, not results. The measured clip results go in the pit
 | Recognition fails the hour-2 check | The stand first. Then the end-of-pack check below. |
 | The live loop is too slow | Fewer frames per second, smaller frames, Fast mode. Then the end-of-pack check. |
 | A recognition is missed during the live demo | Finish, confirm the item by hand, carry on |
-| The ticket cannot be read | Order entry in the app |
+| The receipt is unreadable or a line cannot be matched | Reposition and rescan. If that fails, enter the complete order from the catalog. |
 | Menu import is not ready or fails on stage | Pre-loaded catalog, said openly |
 | Venue Wi-Fi blocks phone-to-laptop traffic | A phone hotspot for both |
 | AirPlay fails | USB cable and QuickTime Player, New Movie Recording, with the iPhone as the camera |
@@ -476,7 +495,7 @@ These are targets to check, not results. The measured clip results go in the pit
 - No cameras to install.
 - No model training.
 - Setup from the menu the restaurant already has.
-- The packer does not touch the phone or change how they pack.
+- The packer places the receipt beside the bag and packs hands-free. Manual entry is available if the receipt cannot be read.
 
 Say these plainly, because the judges will ask:
 
@@ -511,7 +530,7 @@ Version 1 was `PackCheck-Hackathon-Plan.md`. This README replaces it.
 - **Order of work.** Packing recognition comes first and menu import after it. Version 1 spent the first six hours on import and reached a live wrong-item alert at hour 15.
 - **Demo.** A three-line order with four or five recognitions instead of eight. Removal and bag-closing detection are no longer needed for it.
 - **Recognition.** One question per frame with counting in code, instead of the model counting events across 16-frame windows.
-- **Order source.** Order entry in the app first. The ticket is read from a full-resolution photo, because it is unreadable in the frame stream.
+- **Order source.** A full-resolution receipt photo starts the order in P0. Manual entry is the fallback.
 - **Packaging photos.** Required for unbranded items instead of optional.
 - **Menu import.** One model request. No preprocessing, staged progress, blur detection or retry.
 - **Fallbacks.** A stand for the phone, an end-of-pack check, and a cable for screen mirroring.
@@ -520,6 +539,6 @@ Version 1 was `PackCheck-Hackathon-Plan.md`. This README replaces it.
 
 What this asks of each owner:
 
-- **Mobile.** Build items 8 to 12 before items 3 to 7. Trim item 5 (no retry or stage counters) and item 10 (lines and "+N more" only). Add the order entry screen. The fake WebSocket replays the three-line order. `docs/mobile-plan.md` still follows the version 1 order and names the old plan file as its source.
-- **Backend and AI.** Start with the clip set and the per-frame check, then the counting rules. Menu import waits until the demo script passes.
+- **Mobile.** Build items 8 to 12 before items 3 to 7. Rehearse the fake receipt read, three-line order and return to scanning.
+- **Backend and AI.** Test full-resolution receipts alongside the clip set. Validate each line and prevent duplicate starts before publishing the order. Menu import waits until the demo script passes.
 - **Contracts.** Apply the list in [section 10](#10-architecture-and-contracts) once both sides agree.
