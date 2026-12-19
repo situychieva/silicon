@@ -1,6 +1,6 @@
 # Packing WebSocket contract
 
-> **Status: DRAFT.** Mobile and backend must sign off by hour 2.
+> **Archived design.** v0 uses [direct OpenAI requests](../README.md#vision-client) and a [Dart packing engine](../docs/mobile-plan.md#3-packing-session-and-vision-requests). The WebSocket protocol below is historical.
 
 Endpoint: `ws://<host>/ws/packing/{session_id}`
 

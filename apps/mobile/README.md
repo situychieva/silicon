@@ -1,7 +1,6 @@
 # PackCheck mobile (Flutter, iPhone)
 
-The iPhone app has two modes. Merchant mode (portrait) covers onboarding and inventory. Packing mode (landscape) is for the phone worn on the chest mount.
-For the architecture and the PR sequence, see [`docs/mobile-plan.md`](../../docs/mobile-plan.md).
+The current iPhone scaffold has a portrait home screen and a scripted landscape packing preview. The [v0 mobile plan](../../docs/mobile-plan.md) covers merchant setup, the local Dart engine, SQLite and [direct OpenAI vision calls](../../README.md#vision-client) on one private demo phone.
 
 ## Run
 
@@ -9,11 +8,8 @@ For the architecture and the PR sequence, see [`docs/mobile-plan.md`](../../docs
 cd apps/mobile
 flutter pub get
 
-# Fake data (default). No backend needed.
+# Scripted preview (default). Works offline.
 flutter run
-
-# Against the backend on your Mac (use the Mac's LAN IP, not localhost, on a real iPhone)
-flutter run --dart-define=API_MODE=live --dart-define=API_BASE_URL=http://192.168.1.20:8000
 ```
 
 | Define | Values | Default |
@@ -21,16 +17,16 @@ flutter run --dart-define=API_MODE=live --dart-define=API_BASE_URL=http://192.16
 | `API_MODE` | `fake` \| `live` | `fake` |
 | `API_BASE_URL` | absolute `http(s)://host:port` | `http://localhost:8000` |
 
-A bad value fails at launch. The app never silently falls back to fake data.
+A bad value fails at launch. The app never silently falls back to fake data. Currently `live` only displays the waiting screen.
+
+The planned private demo will use a [temporary key entered at runtime](../../README.md#private-demo-key) and a fixed OpenAI endpoint. It will ignore `API_BASE_URL` for direct OpenAI calls. Keep keys out of source, build flags and saved settings. The public beta will use a proxy.
 
 ## First run on a physical iPhone
 
 1. Open `ios/Runner.xcworkspace` in Xcode → **Runner** target → **Signing & Capabilities** → pick your **Team**. A free personal team works, but its builds expire after 7 days.
 2. If `uz.packcheck.app` is already taken under your team, change the bundle ID there.
 3. On the iPhone: Settings → Privacy & Security → **Developer Mode** on, then trust the developer certificate after the first install.
-4. `flutter run -d <iphone>`. The first time the app reaches the backend, iOS asks for **Local Network** access. Allow it.
-
-Plain `http`/`ws` to the Mac is allowed through an App Transport Security exception in `ios/Runner/Info.plist` (hackathon only).
+4. Run `flutter run -d <iphone>` to launch the scripted preview.
 
 ## Check
 

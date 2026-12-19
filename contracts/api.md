@@ -1,6 +1,6 @@
 # REST API contract
 
-> **Status: DRAFT.** Mobile and backend must sign off by hour 2. Change it only through a PR that touches this file.
+> **Archived design.** This draft describes the former full backend. For v0 use the [direct vision client](../README.md#vision-client) and [local session flow](../docs/mobile-plan.md#3-packing-session-and-vision-requests).
 
 ## Conventions
 
