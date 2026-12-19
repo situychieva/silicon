@@ -97,6 +97,7 @@ class ReceiptGate {
   PaperState sample(FrameBuffer frame) {
     const w = 64, h = 96;
     final values = Uint8List(w * h);
+    final blockChanges = Int32List(w * h ~/ 16);
     final p = frame.planes.first;
     final bgra = frame.format == FrameFormat.bgra8888;
     final r = region;
@@ -112,11 +113,21 @@ class ReceiptGate {
         values[i] = v;
         if (v > 160) bright++;
         if (x > 0 && (values[i - 1] - v).abs() > 52) changes++;
-        if (_last != null) difference += (v - _last![i]).abs();
+        if (_last != null) {
+          final delta = v - _last![i];
+          difference += delta.abs();
+          blockChanges[(y ~/ 4) * (w ~/ 4) + x ~/ 4] += delta;
+        }
       }
       if (changes >= 4) printed++;
     }
     final paper = bright > w * h * .35 && printed >= 5;
+    // On a dense ticket even a slight tremor swaps ink and paper at
+    // many samples. Compare 4x4 block sums in that case, keeping the
+    // stricter pixel check for sparsely printed or darker scenes.
+    if (bright > w * h * .65 && printed >= h ~/ 4) {
+      difference = blockChanges.fold<int>(0, (sum, delta) => sum + delta.abs());
+    }
     _stable = paper && _last != null && difference < w * h * 12
         ? _stable + 1
         : 0;

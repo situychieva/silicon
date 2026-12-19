@@ -75,6 +75,24 @@ void main() {
     expect((await read()).problem, contains('touches the edge'));
   });
 
+  test('a tilted invoice keeps the next name separate from a quantity and its prices', () async {
+    mockOcr(
+      (_) async => [
+        box('Заказ Nº 141', .1),
+        box('Наименование K-в0 Цена Сумма', .2),
+        box('Coca-Cola 0.5 L', .30),
+        box('1 шт х 12 000', .36, left: .5),
+        box('12 000', .37, left: .75, confidence: .3),
+        box('Fries Medium', .38),
+        box('2 порц х 4 000 8 000', .44, left: .5),
+        box('Количество блюд: 3', .50),
+      ],
+    );
+    final read = await readLocalReceipt(jpeg: jpeg, catalog: [cola, fries]);
+    expect(read.orderNumber, '141');
+    expect(read.lines.map((l) => (l.productId, l.quantity)), [(7, 1), (5, 2)]);
+  });
+
   test('never skips a clipped or low-confidence receipt row', () async {
     for (final uncertain in [
       box('1 x Burger', .3, confidence: .2),

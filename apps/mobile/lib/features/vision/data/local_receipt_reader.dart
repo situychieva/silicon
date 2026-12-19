@@ -9,4 +9,4 @@ import 'local_ocr.dart';
 Future<ReceiptRead> readLocalReceipt({
   required Uint8List jpeg,
   required List<CatalogProduct> catalog,
-}) async => parseReceiptRows(await recognizeText(jpeg), catalog);
+}) async => parseReceiptRows(await recognizeText(jpeg, receipt: true), catalog);

@@ -4,11 +4,13 @@ import 'package:flutter/foundation.dart';
 
 import '../../vision/data/local_ocr.dart';
 import '../../vision/data/local_receipt_reader.dart';
+import '../data/package_matcher.dart';
 import '../data/packing_store.dart';
 import '../domain/engine/label_matching.dart';
 import '../domain/engine/order.dart';
 import '../domain/engine/packing_engine.dart';
 import '../domain/engine/receipt.dart';
+import '../domain/package_tracker.dart';
 import '../domain/packing_view.dart';
 
 enum Cue { speech, warning, added, verified }
@@ -28,6 +30,15 @@ class PackingSession extends ChangeNotifier {
   String? reminder;
   int _generation = 0;
   int get generation => _generation;
+  Map<int, PackageSignature> _signatures = {};
+  PackageTracker _packages = PackageTracker();
+  bool _matching = false;
+  bool get canMatchPackage =>
+      running &&
+      active &&
+      !_matching &&
+      _signatures.isNotEmpty &&
+      checks.isEmpty;
   bool _readingLabel = false;
   String? _previousLabel;
   String? _labelHint;
@@ -57,6 +68,24 @@ class PackingSession extends ChangeNotifier {
           ? const ScanView.reading()
           : ScanView.searching(afterOrder: waitForRemoval);
     }
+    final product = catalog[_packages.visible];
+    final line = product == null
+        ? null
+        : e.lines.where((l) => l.productId == product.id).firstOrNull;
+    String? suggestion;
+    if (product != null && _labelHint == null) {
+      if (line == null) {
+        // An OCR error can leave a real product as an off-catalog line.
+        final status = e.lines.any((l) => l.isOffCatalog)
+            ? 'Check order'
+            : 'Not ordered';
+        suggestion = '$status · ${product.label}';
+      } else if (line.complete) {
+        suggestion = 'Already packed · ${product.label}';
+      } else {
+        suggestion = 'Looks like ${product.label}';
+      }
+    }
     return ChecklistView(
       orderNumber: e.orderNumber,
       lines: [
@@ -68,7 +97,10 @@ class PackingSession extends ChangeNotifier {
             packed: l.packed,
           ),
       ],
-      caption: _labelHint ?? caption,
+      caption: _labelHint ?? suggestion ?? caption,
+      suggestedLineId: _labelHint == null && line != null && !line.complete
+          ? line.lineId
+          : null,
     );
   }
 
@@ -81,6 +113,10 @@ class PackingSession extends ChangeNotifier {
   Future<void> load() async {
     references = await store.references();
     catalog = {for (final r in references) r.product.id: r.product};
+    _signatures = {
+      for (final r in references)
+        if (r.signature != null) r.product.id: r.signature!,
+    };
     if (!replay) {
       _used.addAll(await store.used());
       final last = (await store.orders(active: true)).firstOrNull;
@@ -119,6 +155,8 @@ class PackingSession extends ChangeNotifier {
 
   void _invalidate() {
     _generation++;
+    _packages = PackageTracker();
+    _matching = false;
     _readingLabel = false;
     _previousLabel = null;
     _labelHint = null;
@@ -248,6 +286,28 @@ class PackingSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Keep the visual path independent of the slower OCR request. Only
+  /// the sampled map and compact catalog cross the isolate boundary.
+  Future<void> packageFrame(PackageImage image, DateTime at) async {
+    if (!canMatchPackage) return;
+    final tracker = _packages;
+    final token = generation;
+    _matching = true;
+    try {
+      final id = await compute(image.match, _signatures);
+      if (tracker != _packages ||
+          checks.isNotEmpty ||
+          DateTime.now().difference(at) >= const Duration(milliseconds: 700)) {
+        return;
+      }
+      final previous = tracker.visible;
+      tracker.observe(id, at);
+      if (tracker.visible != previous) notifyListeners();
+    } finally {
+      if (generation == token) _matching = false;
+    }
+  }
+
   /// Text can suggest a product, but cannot establish a pickup or a drop.
   /// Never feed OCR hits or misses to the engine as hand observations.
   Future<void> frame(Uint8List jpeg, DateTime at) async {
@@ -280,7 +340,11 @@ class PackingSession extends ChangeNotifier {
 
   void tick() {
     if (!running || !active) return;
-    _apply(_engine!.tick(DateTime.now()));
+    final now = DateTime.now();
+    final previous = _packages.visible;
+    _packages.expire(now);
+    if (previous != _packages.visible) notifyListeners();
+    _apply(_engine!.tick(now));
   }
 
   void markPacked(int lineId) {
@@ -351,6 +415,7 @@ class PackingSession extends ChangeNotifier {
     for (final effect in effects) {
       switch (effect) {
         case ItemAdded(:final line):
+          _packages = PackageTracker();
           reminder = null;
           _labelHint = null;
           _previousLabel = null;
@@ -367,6 +432,7 @@ class PackingSession extends ChangeNotifier {
           reminder = message;
           feedback(Cue.speech, message);
         case AlertRaised(:final discrepancy):
+          _packages = PackageTracker();
           feedback(Cue.warning, discrepancy.message);
         case OrderVerified():
           final s = _engine!.snapshot;
