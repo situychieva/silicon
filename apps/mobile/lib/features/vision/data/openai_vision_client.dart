@@ -44,7 +44,7 @@ class OpenAiVisionSettings {
 }
 
 /// v0 direct client for the private demo phone. Calls the OpenAI Responses
-/// API with a key that lives only in memory ([readKey]).
+/// API with the key held by the key controller ([readKey]).
 ///
 /// Never logs or rethrows headers, image bodies or raw errors: failures are
 /// [VisionFailure] categories with at most an HTTP status.
@@ -68,7 +68,7 @@ class OpenAiVisionClient implements VisionClient {
     if (adapter != null) _dio.httpClientAdapter = adapter;
   }
 
-  /// Reads the memory-only key at call time.
+  /// Reads the current key at call time.
   final String? Function() readKey;
 
   /// Called on 401/403 so the holder can drop the key.
