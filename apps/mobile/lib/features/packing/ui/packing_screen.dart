@@ -10,6 +10,7 @@ import '../domain/packing_view.dart';
 import 'checklist_screen.dart';
 import 'packing_parts.dart';
 import 'scan_screen.dart';
+import 'live_screen.dart';
 import 'status_screen.dart';
 
 /// Landscape packing mode for the phone on the chest mount.
@@ -22,8 +23,10 @@ class PackingScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(envProvider).apiMode == ApiMode.live) {
+      return const LiveScreen();
+    }
     final view = ref.watch(packingViewProvider);
-    final isFake = ref.watch(envProvider).apiMode == ApiMode.fake;
 
     return Scaffold(
       backgroundColor: PackColors.surface,
@@ -33,16 +36,14 @@ class PackingScreen extends ConsumerWidget {
           return GestureDetector(
             key: const Key('packing-surface'),
             behavior: HitTestBehavior.opaque,
-            onTapUp: isFake
-                ? (details) {
-                    final demo = ref.read(demoStepProvider.notifier);
-                    if (details.localPosition.dx < constraints.maxWidth / 3) {
-                      demo.previous();
-                    } else {
-                      demo.next();
-                    }
-                  }
-                : null,
+            onTapUp: (details) {
+              final demo = ref.read(demoStepProvider.notifier);
+              if (details.localPosition.dx < constraints.maxWidth / 3) {
+                demo.previous();
+              } else {
+                demo.next();
+              }
+            },
             onLongPress: () => context.go(Routes.home),
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),

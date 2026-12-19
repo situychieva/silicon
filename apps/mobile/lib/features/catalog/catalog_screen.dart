@@ -1,0 +1,457 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/env.dart';
+import '../packing/data/packing_store.dart';
+import '../vision/application/vision_providers.dart';
+import '../vision/domain/vision_client.dart';
+import 'catalog.dart';
+
+class CatalogScreen extends ConsumerStatefulWidget {
+  const CatalogScreen({super.key});
+  @override
+  ConsumerState<CatalogScreen> createState() => _CatalogState();
+}
+
+class _CatalogState extends ConsumerState<CatalogScreen> {
+  final _name = TextEditingController();
+  final _picker = ImagePicker();
+  final _pages = <Uint8List>[];
+  final _items = <Product>[];
+  final _pending = <String, XFile>{};
+  PackingStore? _store;
+  bool _busy = false;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    _run(() async {
+      final store = await ref.read(storeProvider.future);
+      final name = await store.merchant();
+      final items = await store.products();
+      if (!mounted) return;
+      _name.text = name;
+      _items.addAll(items);
+      _store = store;
+    });
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _run(Future<void> Function() action) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await action();
+    } on VisionFailure catch (e) {
+      _error = 'Menu read failed (${e.kind.name}). Your pages are still here.';
+    } on FormatException catch (e) {
+      _error = e.message;
+    } on StateError {
+      _error = 'Finish the active order before changing the catalog.';
+    } catch (_) {
+      _error = 'Could not complete this action. Please try again.';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static Uint8List _page(Uint8List data) => resizeJpeg(data, 2000);
+  Future<void> _pick({int? replace, bool gallery = false}) => _run(() async {
+    final files = gallery
+        ? await _picker.pickMultiImage(
+            maxWidth: 2000,
+            maxHeight: 2000,
+            imageQuality: 92,
+            requestFullMetadata: false,
+          )
+        : [
+            ?await _picker.pickImage(
+              source: ImageSource.camera,
+              maxWidth: 2000,
+              maxHeight: 2000,
+              imageQuality: 92,
+            ),
+          ];
+    for (final file in files) {
+      final jpeg = await compute(_page, await file.readAsBytes());
+      if (replace != null) {
+        _pages[replace] = jpeg;
+      } else {
+        _pages.add(jpeg);
+      }
+    }
+  });
+
+  Future<void> _import() => _run(() async {
+    final drafts = await ref
+        .read(visionClientProvider)
+        .extractMenu(images: List.of(_pages));
+    if (drafts.value.isEmpty) {
+      throw const FormatException('No products found. Retake or add pages.');
+    }
+    mergeMenu(_items, drafts.value);
+    _pages.clear();
+  });
+
+  Future<void> _save() => _run(() async {
+    if (_name.text.trim().isEmpty) {
+      throw const FormatException('Enter the restaurant name.');
+    }
+    if (_items.any((p) => p.review != null)) {
+      throw const FormatException('Review flagged products before saving.');
+    }
+    if (_items.map((p) => p.key).toSet().length != _items.length) {
+      throw const FormatException(
+        'Remove duplicate names with the same variant.',
+      );
+    }
+    for (final p in _items) {
+      final file = _pending[p.photo];
+      if (file != null) await file.saveTo('${_store!.root.path}/${p.photo}');
+    }
+    await _store!.saveCatalog(_name.text, _items);
+    if (mounted) Navigator.pop(context);
+  });
+
+  Future<void> _edit([Product? item]) async {
+    final edited = await showDialog<Product>(
+      context: context,
+      builder: (_) => _Editor(item),
+    );
+    if (!mounted || edited == null) return;
+    setState(() {
+      if (item == null) {
+        _items.add(edited);
+      } else {
+        _items[_items.indexOf(item)] = edited;
+      }
+    });
+  }
+
+  Future<void> _package(Product p) => _run(() async {
+    final file = await _picker.pickImage(
+      source: ImageSource.camera,
+      imageQuality: 95,
+    );
+    if (file == null) return;
+    final path = 'package-${DateTime.now().microsecondsSinceEpoch}.jpg';
+    _pending[path] = file;
+    p.photo = path;
+  });
+
+  Widget _thumb(Product p) {
+    final path = p.photo;
+    if (path == null) return const Icon(Icons.add_a_photo_outlined);
+    final provider = path.startsWith('assets/')
+        ? AssetImage(path)
+        : FileImage(File(_pending[path]?.path ?? '${_store!.root.path}/$path'))
+              as ImageProvider;
+    return Image(
+      image: ResizeImage(provider, width: 120),
+      width: 44,
+      height: 44,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final live = ref.watch(envProvider).apiMode == ApiMode.live;
+    final keyReady = ref.watch(apiKeyProvider).hasKey;
+    final groups = <String, List<Product>>{};
+    for (final p in _items) {
+      (groups[p.category ?? 'Other'] ??= []).add(p);
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Restaurant & menu'),
+        actions: [
+          TextButton(
+            onPressed: _busy || _store == null ? null : _save,
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          if (_busy) const LinearProgressIndicator(),
+          if (_error != null)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          Expanded(
+            child: AbsorbPointer(
+              absorbing: _busy,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 8,
+                ),
+                children: [
+                  TextField(
+                    controller: _name,
+                    decoration: const InputDecoration(
+                      labelText: 'Restaurant name',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  Text(
+                    'Import menu',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  if (!live || !keyReady)
+                    Text(
+                      live ? 'Enter a Vision key on Home before importing.' : 'AI import requires a private live build. You can edit products here.',
+                    ),
+                  Wrap(
+                    spacing: 10,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: () => _pick(gallery: true),
+                        icon: const Icon(Icons.photo_outlined),
+                        label: const Text('Gallery'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _pick(),
+                        icon: const Icon(Icons.camera_alt_outlined),
+                        label: const Text('Camera'),
+                      ),
+                    ],
+                  ),
+                  if (_pages.isNotEmpty) ...[
+                    SizedBox(
+                      height: 140,
+                      child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _pages.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 10),
+                        itemBuilder: (_, i) => Column(
+                          children: [
+                            Image.memory(
+                              _pages[i],
+                              width: 105,
+                              height: 88,
+                              fit: BoxFit.cover,
+                            ),
+                            Row(
+                              children: [
+                                IconButton(
+                                  tooltip: 'Retake',
+                                  onPressed: () => _pick(replace: i),
+                                  icon: const Icon(Icons.refresh),
+                                ),
+                                IconButton(
+                                  tooltip: 'Remove page',
+                                  onPressed: () =>
+                                      setState(() => _pages.removeAt(i)),
+                                  icon: const Icon(Icons.close),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    FilledButton(
+                      onPressed: live && keyReady ? _import : null,
+                      child: Text(
+                        _busy
+                            ? 'Processing…'
+                            : 'Read ${_pages.length} pages with OpenAI',
+                      ),
+                    ),
+                  ],
+                  const Divider(height: 32),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Review inventory',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _edit(),
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add'),
+                      ),
+                    ],
+                  ),
+                  const Text(
+                    'Tap a product to edit it. Tap its camera or photo to take a clear packaging photo on a plain background.',
+                  ),
+                  for (final group in groups.entries) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(top: 16, bottom: 4),
+                      child: Text(
+                        group.key,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ),
+                    for (final p in group.value)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        onTap: () => _edit(p),
+                        leading: IconButton(
+                          onPressed: () => _package(p),
+                          tooltip: 'Photograph packaging',
+                          icon: _thumb(p),
+                        ),
+                        title: Text([p.name, ?p.variant].join(' ')),
+                        subtitle: Text(
+                          [
+                            if (p.price != null) '${p.price}',
+                            ?p.review,
+                            if (p.photo == null) 'No packaging photo',
+                          ].join(' · '),
+                          style: p.review == null
+                              ? null
+                              : TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Remove product',
+                          icon: const Icon(Icons.remove_circle_outline),
+                          onPressed: () => setState(() => _items.remove(p)),
+                        ),
+                      ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Editor extends StatefulWidget {
+  const _Editor(this.product);
+  final Product? product;
+  @override
+  State<_Editor> createState() => _EditorState();
+}
+
+class _EditorState extends State<_Editor> {
+  final _form = GlobalKey<FormState>();
+  late final draft = Product.fromRow(widget.product?.toRow() ?? {'name': ''});
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.product == null ? 'Add product' : 'Review product'),
+    scrollable: true,
+    content: Form(
+      key: _form,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (widget.product?.review != null) Text(widget.product!.review!),
+          TextFormField(
+            initialValue: draft.name,
+            decoration: const InputDecoration(labelText: 'Product name'),
+            validator: (v) => v!.trim().isEmpty ? 'Name required' : null,
+            onChanged: (v) => draft.name = v.trim(),
+          ),
+          TextFormField(
+            initialValue: draft.variant,
+            decoration: const InputDecoration(labelText: 'Variant or size'),
+            onChanged: (v) =>
+                draft.variant = v.trim().isEmpty ? null : v.trim(),
+          ),
+          TextFormField(
+            initialValue: draft.category,
+            decoration: const InputDecoration(labelText: 'Category'),
+            onChanged: (v) =>
+                draft.category = v.trim().isEmpty ? null : v.trim(),
+          ),
+          TextFormField(
+            initialValue: draft.price?.toString(),
+            decoration: const InputDecoration(labelText: 'Price'),
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            validator: (v) =>
+                v!.isEmpty ||
+                    draft.price != null &&
+                        draft.price!.isFinite &&
+                        draft.price! >= 0
+                ? null
+                : 'Check price',
+            onChanged: (v) =>
+                draft.price = num.tryParse(v.replaceAll(',', '.')),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(
+        onPressed: () {
+          if (_form.currentState!.validate()) Navigator.pop(context, draft);
+        },
+        child: const Text('Apply'),
+      ),
+    ],
+  );
+}
+
+final _history = FutureProvider.autoDispose(
+  (ref) async => (await ref.watch(storeProvider.future)).orders(active: false),
+);
+
+class HistoryScreen extends ConsumerWidget {
+  const HistoryScreen({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Scaffold(
+    appBar: AppBar(title: const Text('Verified orders')),
+    body: ref
+        .watch(_history)
+        .when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (_, _) =>
+              const Center(child: Text('Could not open order history')),
+          data: (orders) => orders.isEmpty
+              ? const Center(child: Text('No verified orders yet'))
+              : ListView.builder(
+                  itemCount: orders.length,
+                  itemBuilder: (context, i) {
+                    final saved = orders[i], order = saved.snapshot;
+                    return ExpansionTile(
+                      leading: const Icon(Icons.check_circle_outline),
+                      title: Text(
+                        'Order #${order.orderNumber}  ·  ${order.totalUnits} ${order.totalUnits == 1 ? 'item' : 'items'}',
+                      ),
+                      subtitle: Text(saved.updated.toString().split('.').first),
+                      children: [
+                        for (final l in order.lines)
+                          ListTile(
+                            title: Text(l.label),
+                            trailing: Text('${l.packed}/${l.expected}'),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+        ),
+  );
+}

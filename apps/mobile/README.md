@@ -1,6 +1,6 @@
 # PackCheck mobile (Flutter, iPhone)
 
-The current iPhone scaffold has a portrait home screen and a scripted landscape packing preview. The [v0 mobile plan](../../docs/mobile-plan.md) covers merchant setup, the local Dart engine, SQLite and [direct OpenAI vision calls](../../README.md#vision-client) on one private demo phone.
+The app includes an offline preview, a private live packing mode and local restaurant inventory. The [v0 mobile plan](../../docs/mobile-plan.md) covers merchant setup, the local Dart engine, SQLite and [direct OpenAI vision calls](../../README.md#vision-client) on one private demo phone.
 
 ## Run
 
@@ -17,7 +17,18 @@ flutter run
 | `API_MODE` | `fake` \| `live` | `fake` |
 | `API_BASE_URL` | absolute `http(s)://host:port` | `http://localhost:8000` |
 
-A bad value fails at launch. The app never silently falls back to fake data. Packing mode in `live` still only displays the waiting screen; the engine and vision client below are not wired to the camera yet.
+A bad value fails at launch. The app never silently falls back to fake data. Run the private demo with `flutter run --profile --dart-define=API_MODE=live -d <iphone>`. The app uses OpenAI directly for recognition and SQLite for order state.
+
+### Live rehearsal
+
+1. Open **Restaurant & menu**. Enter a name. The seed contains six restaurant products and twelve grocery examples. Take clear packaging photos for the restaurant items and remove any unwanted demo products. Every sampled frame includes the full catalog and available compact references.
+2. For AI import, enter the temporary key first. Select menu screenshots or photograph pages, then read them together. Check flagged prices and variants. **Save** commits the reviewed inventory. Finish an active order before editing the catalog.
+3. Open **Start packing** in landscape. Center a light printed receipt in the guide. Automatic capture uses a local brightness, print and motion heuristic. Use **Capture now** if it misses. Remove and reposition a rejected receipt or choose **Manual order**.
+4. During packing, preview samples are taken at about 4 fps. Every other sample is encoded off the UI thread at up to 960 px and sent for analysis. The header shows capture-to-ordered-result latency. The debug console reports speech latency and token counts. A five-second delay pauses recognition. Check the bag before retrying.
+5. Use **Finish** for missing or uncertain items. Confirm one unit at a time. With no key, manual orders and checks still work. Verified orders appear in **Order history**. Use a fresh receipt number for each rehearsal. Numbers remain reserved in this installation.
+6. **Replay packing photos** uses a separate in-memory order. Enter an order, then select consecutive frames in order at two frames per second. This sends the selected images to OpenAI and leaves real orders untouched.
+
+Run `flutter test integration_test/manual_order_test.dart -d <simulator>` for the keyless inventory and packing smoke test. The scripted tests do not establish recognition accuracy. Rehearse on physical hardware with labeled footage before relying on automatic checks.
 
 ### Vision key (`API_MODE=live`)
 
@@ -52,11 +63,13 @@ lib/
 ├── app/            # env config, router, theme, orientation lock
 ├── core/api/       # Dio client, ApiException
 └── features/
-    ├── home/       # placeholder, replaced by restaurant setup (PR #3)
+    ├── home/       # merchant and packing entry points
+    ├── catalog/    # menu import, inventory review and history
     ├── packing/
     │   ├── domain/ # PackingView: one class per packing screen
     │   │   └── engine/ # pure Dart rules (README §6), receipt checks, frame sequencer, label matching
-    │   ├── data/   # fake demo script (the 11 slides of PackCheck-Demo.pdf)
+    │   ├── application/ # session controller and speech
+    │   ├── data/   # capture, SQLite and offline preview
     │   └── ui/     # scan, checklist, alert, final check and verified screens
     ├── vision/     # VisionClient: scripted fake, direct OpenAI client, memory-only key, key screen
     └── local_matching/  # on-device MobileCLIP-S0 trial (plan item 16), test only
@@ -92,4 +105,4 @@ Logs are JSONL files with one line per analyzed frame (`seq`, `ts`, top three wi
 - iOS: `Documents/local-matching/logs/`
 - Android: `adb pull /sdcard/Android/data/uz.packcheck.packcheck/files/local-matching/logs`
 
-iOS needs 16.0 or later and uses Swift Package Manager for ONNX Runtime. This is set in `pubspec.yaml`, so no Podfile is needed.
+iOS needs 16.0 or later and uses Swift Package Manager for ONNX Runtime. The speech plugin uses CocoaPods alongside Swift Package Manager.

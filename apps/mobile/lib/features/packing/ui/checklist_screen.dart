@@ -7,7 +7,15 @@ import 'packing_parts.dart';
 
 /// Order header, bag camera on the left, remaining items on the right.
 class ChecklistScreen extends StatelessWidget {
-  const ChecklistScreen({super.key, required this.view, required this.scale});
+  const ChecklistScreen({
+    super.key,
+    required this.view,
+    required this.scale,
+    this.preview,
+    this.photos,
+  });
+  final Widget? preview;
+  final Map<int, Widget>? photos;
 
   final ChecklistView view;
   final double scale;
@@ -35,16 +43,22 @@ class ChecklistScreen extends StatelessWidget {
                   children: [
                     Expanded(
                       flex: 51,
-                      child: BagCamera(
-                        packed: view.packedUnits,
-                        inHand: view.inHand,
-                        scale: s,
-                      ),
+                      child:
+                          preview ??
+                          BagCamera(
+                            packed: view.packedUnits,
+                            inHand: view.inHand,
+                            scale: s,
+                          ),
                     ),
                     SizedBox(width: 40 * s),
                     Expanded(
                       flex: 49,
-                      child: _RemainingPanel(view: view, scale: s),
+                      child: _RemainingPanel(
+                        view: view,
+                        scale: s,
+                        photos: photos,
+                      ),
                     ),
                   ],
                 ),
@@ -60,7 +74,8 @@ class ChecklistScreen extends StatelessWidget {
 /// Unfinished lines in receipt order. When they don't all fit, the last row
 /// reads "+N more". There is no scrolling: the packer can't touch the phone.
 class _RemainingPanel extends StatelessWidget {
-  const _RemainingPanel({required this.view, required this.scale});
+  const _RemainingPanel({required this.view, required this.scale, this.photos});
+  final Map<int, Widget>? photos;
 
   final ChecklistView view;
   final double scale;
@@ -118,6 +133,7 @@ class _RemainingPanel extends StatelessWidget {
               _LineRow(
                 key: ValueKey(shown[i].lineId),
                 line: shown[i],
+                photo: photos?[shown[i].lineId],
                 height: rowHeight,
                 divider: i < shown.length - 1 || hidden > 0,
                 scale: s,
@@ -169,11 +185,13 @@ class _LineRow extends StatelessWidget {
   const _LineRow({
     super.key,
     required this.line,
+    this.photo,
     required this.height,
     required this.divider,
     required this.scale,
   });
 
+  final Widget? photo;
   final ChecklistLine line;
   final double height;
   final bool divider;
@@ -191,6 +209,11 @@ class _LineRow extends StatelessWidget {
           : null,
       child: Row(
         children: [
+          if (photo != null)
+            Padding(
+              padding: EdgeInsets.only(right: 8 * s),
+              child: SizedBox.square(dimension: 38 * s, child: photo),
+            ),
           Expanded(
             child: Text(
               line.product.displayName,

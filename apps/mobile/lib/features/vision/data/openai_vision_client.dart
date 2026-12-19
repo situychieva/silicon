@@ -282,7 +282,7 @@ class OpenAiVisionClient implements VisionClient {
     }
     final status = response.statusCode ?? 0;
     if (status == 401 || status == 403) {
-      onKeyRejected?.call();
+      if (readKey() == key) onKeyRejected?.call();
       throw VisionFailure(VisionFailureKind.rejectedKey, statusCode: status);
     }
     if (status == 429) {
@@ -385,7 +385,9 @@ class OpenAiVisionClient implements VisionClient {
 
 const _framePrompt =
     'You watch a restaurant packer from a chest-mounted camera. The reference '
-    'photos below show every catalog product with its id. For the final image '
+    'list includes product ids, names and optional packaging photos. If a photo '
+    'is missing, require a clearly readable matching label. Never identify '
+    'an unmarked wrapper by guessing. For the final image '
     'only, report: items_in_hands, the catalog ids of products held in the '
     "packer's hands, one entry per physical item (two cheeseburgers are two "
     'entries, empty hands are an empty list); unknown_item_in_hands, true if '
@@ -409,7 +411,8 @@ const _receiptPrompt =
 
 const _labelPrompt =
     'Both images show the same pickup of a packaged item that is not in the '
-    'catalog. For each image separately, give the visible label text, the '
+    'catalog. Ignore the receipt and any text outside the held package. '
+    'For each image separately, give the visible label text, the '
     'product name and the variant (size, volume or flavor) exactly as printed. '
     'Use null for anything you cannot read clearly. Set same_single_item to '
     'true only if both images clearly show one and the same item.';

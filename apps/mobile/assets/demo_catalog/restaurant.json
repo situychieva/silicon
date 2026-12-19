@@ -1,0 +1,8 @@
+[
+  {"name":"Cheeseburger","category":"Burgers"},
+  {"name":"French fries","category":"Sides"},
+  {"name":"Chicken nuggets","category":"Sides"},
+  {"name":"Apple pie","category":"Desserts"},
+  {"name":"Coca-Cola","category":"Drinks"},
+  {"name":"Sprite","category":"Drinks"}
+]
