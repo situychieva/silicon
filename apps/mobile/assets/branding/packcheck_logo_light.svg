@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 320" width="1060" height="320">
+  <defs>
+    <linearGradient id="badgeBg" x1="0" y1="0" x2="224" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0E9873"/>
+      <stop offset="52%" stop-color="#0A7D5E"/>
+      <stop offset="100%" stop-color="#064A3B"/>
+    </linearGradient>
+    <linearGradient id="clocheGold" x1="30" y1="36" x2="68" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE38A"/>
+      <stop offset="100%" stop-color="#FFB72B"/>
+    </linearGradient>
+    <linearGradient id="checkMint" x1="60" y1="86" x2="94" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#5DEFC0"/>
+      <stop offset="100%" stop-color="#B0FFE6"/>
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(56, 48)">
+    <rect width="224" height="224" rx="54" fill="url(#badgeBg)"/>
+    <g fill="none" stroke="#7FE0C2" stroke-width="5.5" stroke-linecap="round" opacity="0.50">
+      <path d="M 36 62 L 36 45 Q 36 36 45 36 L 62 36"/>
+      <path d="M 162 36 L 179 36 Q 188 36 188 45 L 188 62"/>
+      <path d="M 36 162 L 36 179 Q 36 188 45 188 L 62 188"/>
+      <path d="M 170 188 L 179 188 Q 188 188 188 179 L 188 170" opacity="0.65"/>
+    </g>
+    <g transform="translate(38, 41) scale(1.4)">
+      <path d="M 24 26 L 76 26 Q 79 26 79.4 29 L 82.8 54 L 54 86 L 22 86 Q 15 86 15.8 79 L 20.6 29 Q 21 26 24 26 Z"
+            fill="#FFFFFF" fill-opacity="0.14"/>
+      <g fill="none" stroke="#FFFFFF" stroke-width="6.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M 35.5 26 C 35.5 8.5, 64.5 8.5, 64.5 26"/>
+        <path d="M 82.8 53 L 79.4 30 Q 79 26 75 26 L 25 26 Q 21 26 20.6 30 L 15.8 78 Q 15 86 23 86 L 52 86"/>
+      </g>
+      <path d="M 34 57.5 A 14.5 14.5 0 0 1 63 57.5 Z" fill="#FFD166" fill-opacity="0.22"/>
+      <circle cx="48.5" cy="38.5" r="3.0" fill="url(#clocheGold)"/>
+      <path d="M 34 57.5 A 14.5 14.5 0 0 1 63 57.5"
+            fill="none" stroke="url(#clocheGold)" stroke-width="5.1" stroke-linecap="round"/>
+      <path d="M 30 63 L 66.5 63"
+            fill="none" stroke="url(#clocheGold)" stroke-width="5.1" stroke-linecap="round"/>
+      <path d="M 60 74 L 71 85 L 93 61"
+            fill="none" stroke="url(#checkMint)" stroke-width="8.2" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <text x="328" y="176"
+        font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', Arial, sans-serif"
+        font-size="124"
+        font-weight="800"
+        letter-spacing="-3.5"
+        fill="#15181E">Pack<tspan fill="#0A7D5E">Check</tspan></text>
+
+  <text x="334" y="232"
+        font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', 'Helvetica Neue', Arial, sans-serif"
+        font-size="30"
+        font-weight="600"
+        letter-spacing="5.5"
+        fill="#6B7079">AI PACKING FOR HORECA</text>
+</svg>
