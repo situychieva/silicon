@@ -16,7 +16,8 @@ All messages are JSON text frames with a `type` field. `ts` is the device's Unix
 {"type": "frame", "seq": 412, "ts": 1766131200123, "width": 960, "height": 540, "jpeg_b64": "..."}
 ```
 
-- About 4 fps, landscape, JPEG quality around 70, long edge about 960 px.
+- Stream only during an active order (`PACKING` or `BLOCKED`). The idle phone sends a full-resolution still via [REST](api.md#packing) when it sees a steady receipt.
+- About 4 fps, landscape, JPEG quality around 70, long edge about 960 px. The backend decides how many frames to analyze.
 - `seq` increases monotonically within a connection. The server can use it to detect dropped frames.
 - At about 60 KB per frame this is roughly 300 KB/s. If bandwidth becomes a problem, switch to binary frames.
 
@@ -32,7 +33,7 @@ Sent every 5 s. The server replies with `{"type": "pong", "ts": <same>}`.
 
 ### `state` (full snapshot, the only source of truth for the UI)
 
-Sent right after connecting, after every change, and in reply to `/correct`.
+Sent right after connecting, after every change, and in reply to `/correct`. This example shows the first snapshot after matching receipt #1042.
 
 ```json
 {
@@ -42,20 +43,28 @@ Sent right after connecting, after every change, and in reply to `/correct`.
     "number": "1042",
     "status": "PACKING",
     "items": [
-      {"product_id": 3, "name": "Cheeseburger", "thumbnail_url": "/media/products/3/thumb.jpg", "expected": 2, "packed": 2},
-      {"product_id": 7, "name": "Large Fries", "thumbnail_url": "/media/products/7/thumb.jpg", "expected": 1, "packed": 0}
+      {"product_id": 3, "name": "Cheeseburger", "thumbnail_url": "/media/products/3/thumb.jpg", "expected": 1, "packed": 0},
+      {"product_id": 5, "name": "French fries", "thumbnail_url": "/media/products/5/thumb.jpg", "expected": 1, "packed": 0},
+      {"product_id": 11, "name": "Chicken nuggets", "thumbnail_url": "/media/products/11/thumb.jpg", "expected": 1, "packed": 0},
+      {"product_id": 13, "name": "Apple pie", "thumbnail_url": "/media/products/13/thumb.jpg", "expected": 1, "packed": 0},
+      {"product_id": 7, "name": "Coca-Cola", "thumbnail_url": "/media/products/7/thumb.jpg", "expected": 1, "packed": 0}
     ],
-    "discrepancies": [
-      {"id": 3, "kind": "WRONG", "product_id": 9, "expected_product_id": 5, "message": "Remove Sprite", "resolved": false}
-    ]
+    "discrepancies": []
   }
 }
 ```
 
-- `order` is `null` while no receipt has been matched yet (the app shows "Place receipt").
+- `order` stays `null` until a receipt matches or manual entry succeeds. On the first `PACKING` state for a new order ID, show the checklist, start streaming and announce the order number and total expected quantity once.
 - `order.status`: `PACKING`, `BLOCKED` (unresolved discrepancy or visibility gap) or `VERIFIED`.
+- On `VERIFIED`, stop streaming and show success. The backend then sends `{"type":"state","order":null}` and `SEARCHING` in the same session. Wait for the previous receipt to leave view before capturing another.
 - `items` are listed in receipt order.
 - `Discrepancy.kind`: `WRONG`, `EXTRA`, `MISSING`, `UNKNOWN` or `VISIBILITY_GAP`.
+
+If the packer holds Sprite over the bag, the next snapshot includes this entry in `discrepancies`.
+
+```json
+{"id": 3, "kind": "WRONG", "product_id": 9, "expected_product_id": 7, "message": "Remove Sprite", "resolved": false}
+```
 
 ### `event` (an action was recognized; used for sound and haptics only)
 
@@ -68,7 +77,7 @@ Sent right after connecting, after every change, and in reply to `/correct`.
 ### `alert` (a mistake was detected; the app shows the alert screen and speaks it)
 
 ```json
-{"type": "alert", "discrepancy_id": 3, "kind": "WRONG", "product_id": 9, "expected_product_id": 5, "message": "Remove Sprite"}
+{"type": "alert", "discrepancy_id": 3, "kind": "WRONG", "product_id": 9, "expected_product_id": 7, "message": "Remove Sprite"}
 ```
 
 ### `receipt`
@@ -77,7 +86,18 @@ Sent right after connecting, after every change, and in reply to `/correct`.
 {"type": "receipt", "status": "SEARCHING"}
 ```
 
-`status`: `SEARCHING`, `READING`, `MATCHED` or `FAILED`. A `state` with the new order follows `MATCHED`.
+| `status` | App behavior |
+|---|---|
+| `SEARCHING` | Show "Place receipt beside bag" and watch the preview for a steady receipt. |
+| `READING` | Show "Reading receipt…" and pause capture while the backend processes the photo. |
+| `MATCHED` | Wait for the following `state` with the new order before starting packing. |
+| `FAILED` | No order was created. Use `reason` to decide what to show. |
+
+```json
+{"type": "receipt", "status": "FAILED", "reason": "UNMATCHED"}
+```
+
+For `UNREADABLE` (missing or unclear order number, lines or quantities) or `UNMATCHED` (unknown or ambiguous catalog match), prompt for a repositioned receipt and offer manual entry. For `DUPLICATE`, wait for a different receipt. Never resubmit an unchanged photo on a timer.
 
 ### `status`
 
@@ -89,6 +109,6 @@ Sent right after connecting, after every change, and in reply to `/correct`.
 
 ## Connection rules
 
-- On reconnect (same `session_id`), the server immediately sends the current `state`. The client does not replay old frames.
+- On reconnect (same `session_id`), the server immediately sends the current `state` and, if idle or reading, the current `receipt` status. Resume the existing order without restarting it, repeating the announcement or replaying old frames.
 - If the server falls behind, it may drop frames, but it must report them in `status.frames_dropped`.
 - If the camera loses visibility or the connection drops mid-order, the server must not auto-verify. It adds a `VISIBILITY_GAP` discrepancy instead.
