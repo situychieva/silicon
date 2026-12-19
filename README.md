@@ -220,15 +220,52 @@ Counting and precise spatial judgment are [documented weak spots](https://develo
 | Model | [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | Takes images, not video. Its docs name matching product photos to catalog entries as a use. |
 | Reasoning effort | `none` | The default is `medium`, which slows every frame |
 | Frame detail | `detail: low` | About 170 tokens for a 960×540 frame instead of about 610. Raise it if small items are missed. |
-| References | One packaging photo per product at `detail: low`, same order every request | Keeps the start of every request identical |
-| Request layout | Instructions and reference photos in the first `developer` message, the frame last | An identical start over 1,024 tokens is read from the prompt cache at 5% of the input price |
+| References | One compact 512×288 packaging photo per product on a plain background at `detail: low`, same order every request | Cut request size by 82% in the [benchmark](#packing-latency-benchmark). Check that real labels stay legible. |
+| Request layout | Instructions and reference photos in the first `developer` message, explicit cache breakpoint at its end, live frame last | Reuse the catalog at 5% of the regular input price. |
 | Output | Structured Outputs with the schema above | No parsing code |
-| Ordering | Apply answers in frame order (`seq`), whatever order they return in | The rules assume time order |
-| If too slow | `service_tier: "fast"` | Twice the price. Measure before relying on it. |
+| Ordering | Send requests concurrently and apply answers in frame order (`seq`) | Sustain two requests per second while preserving the order the rules depend on. |
+| Service tier | Standard (`service_tier: "default"`) | Try `"fast"` if live feedback is too slow. It doubles the price. |
 
-Token figures use the patch rule documented for the GPT-6 family. Its sizing table does not list Terra by name, so read `usage` on the first response to confirm.
+Frame detail estimates use the patch rule documented for the GPT-6 family. Check `usage` with the real catalog before relying on them.
 
 Each product adds a reference photo to every request. Measure input tokens per request with the full demo catalog and multiply by 120 at two requests per second to estimate tokens per minute. Cached tokens still count toward the tokens-per-minute limit, so check the key's limit in the first hour.
+
+### Packing latency benchmark
+
+**Start with Standard and compact references.** Median item confirmation took 2.58 seconds. With the same compact references, Fast saved about 0.3 seconds at twice the cost.
+
+On 19 December 2026 we sent 480 timed frames to the live Terra API on one Mac. Each setting had two 30-second runs at 2 frames per second, with five simulated drops per run. We reversed the order of the settings for the second round. The 960×540 camera frames stayed the same. Switching the six synthetic references from 960×540 to 512×288 on a plain background reduced the average request from 743 KB to 136 KB.
+
+| Tier | References | API median | API p95 | Median item confirmation | Slowest confirmation | Cost per bag |
+|---|---|---:|---:|---:|---:|---:|
+| Standard | Original | 2.04 s | 5.86 s | 4.95 s | 12.90 s | $0.0453 |
+| Fast | Original | 1.42 s | 3.09 s | 2.38 s | 7.61 s | $0.0906 |
+| **Standard** | **Compact** | **1.75 s** | **2.76 s** | **2.58 s** | **3.49 s** | **$0.0453** |
+| Fast | Compact | 1.63 s | 2.76 s | 2.28 s | 3.15 s | $0.0906 |
+
+API times measure the round trip for each frame. Item times run from a simulated drop halfway between samples to the second empty-hand result in sequence. That takes 0.75 seconds of sampling plus the time to receive that result and any earlier frames still pending. One 12.65-second request delayed several later results.
+
+Only 88 of 120 compact Standard requests finished within two seconds. At the hour-2 check, test recognition on real packaging and time both the drop-to-beep delay and the wrong-item spoken alert on the phone. The simulation excluded phone capture, audio and off-catalog checks.
+
+The [request log](docs/benchmarks/terra-2026-12-19.csv) covers the 480 frames, four warmups, two receipt scans and one connectivity test. Estimated spend was $0.39 in total. To reproduce the table, group `stream` rows by tier and references. Use `http_s` for API times and add 0.75 seconds to `ordered_lag_s` at frames 10, 22, 34, 46 and 58 of each run for item times. Each bag includes 60 frames and one receipt at the same tier.
+
+### Expected API cost per bag
+
+**Budget $0.05 per bag** for a 30-second pack with the demo catalog. At 1,000 bags a day, that rounded estimate comes to $50 a day or $1,500 over 30 days. These are projections until we measure real packs.
+
+| Packing time | Frames analyzed | Estimated cost including receipt |
+|---|---:|---:|
+| 15 seconds | 30 | $0.032 |
+| 30 seconds | 60 | $0.045 |
+| 60 seconds | 120 | $0.072 |
+
+The projections use benchmark token counts and [GPT-6.1 Terra standard rates](https://developers.openai.com/api/docs/models/gpt-6.1-terra) per million tokens ($1 input, $0.05 cached input, $1.25 for 30-minute cache writes and $5 output).
+
+- Add one 12 MP receipt scan per bag. The single Standard scan took 4.01 seconds and cost $0.0186.
+- Add $0.000445 per frame on average. All 480 timed frames reused 1,221 cached tokens after warmup, with 181 new input tokens and 40–41 output tokens each.
+- A 30-second, five-item bag averages about $0.009 per item including the receipt. A cold start adds about $0.0015 for the first cache write.
+
+With caching disabled for all requests, the same token counts would cost about $0.11 per 30-second bag. A larger catalog, retries and off-catalog checks can raise the cost. Menu import is a separate setup expense.
 
 ### Compare once, early
 
@@ -489,6 +526,8 @@ Unit-test the counting rules with scripted answers and no API calls. Include tim
 | Partial or duplicate orders started in receipt checks | 0 |
 
 These are targets to check, not results. The measured clip results go in the pitch.
+
+During rehearsals, log API `usage` for each receipt, frame, retry and off-catalog check. Price uncached input, cache writes, cache reads and output separately. Divide total API spend by completed bags and compare it with the [per-bag estimate](#expected-api-cost-per-bag).
 
 ---
 
