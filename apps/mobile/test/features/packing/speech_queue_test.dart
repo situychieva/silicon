@@ -33,10 +33,10 @@ void main() {
   }
 
   test('a warning cuts off an item name at once', () async {
-    queue.add(Cue.added, 'Cola, 1 of 2', null);
+    queue.add(Cue.added, 'Cola, 1 of 2');
     await settle();
     queue.started();
-    queue.add(Cue.warning, 'Wrong item. Take it out.', null);
+    queue.add(Cue.warning, 'Wrong item. Take it out.');
     await settle();
     expect(speaker.log, ['Cola, 1 of 2', '<stop>', 'Wrong item. Take it out.']);
     expect(queue.current, Cue.warning);
@@ -45,11 +45,11 @@ void main() {
   test(
     'an item name waits for a warning and only the newest is said',
     () async {
-      queue.add(Cue.warning, 'Wrong item.', null);
+      queue.add(Cue.warning, 'Wrong item.');
       await settle();
       queue.started();
-      queue.add(Cue.added, 'Cola, 1 of 2', null);
-      queue.add(Cue.added, 'Cola, 2 of 2', null);
+      queue.add(Cue.added, 'Cola, 1 of 2');
+      queue.add(Cue.added, 'Cola, 2 of 2');
       await settle();
       expect(speaker.log, ['Wrong item.']);
       await finish();
@@ -58,11 +58,11 @@ void main() {
   );
 
   test('the late cancel of a cut-off phrase does not end the next', () async {
-    queue.add(Cue.added, 'Cola', null);
+    queue.add(Cue.added, 'Cola');
     await settle();
     queue.started();
-    queue.add(Cue.warning, 'Wrong item.', null);
-    queue.add(Cue.speech, 'Fries is missing', null);
+    queue.add(Cue.warning, 'Wrong item.');
+    queue.add(Cue.speech, 'Fries is missing');
     await settle();
     queue.ended(); // The cancel for "Cola" arrives after the warning was sent.
     await settle();
@@ -73,13 +73,13 @@ void main() {
   });
 
   test('order verified drops stale warnings and cuts in', () async {
-    queue.add(Cue.warning, 'Extra Cola.', null);
+    queue.add(Cue.warning, 'Extra Cola.');
     await settle();
     queue.started();
-    queue.add(Cue.speech, 'Fries is missing', null);
-    queue.add(Cue.speech, 'Fries is missing', null);
+    queue.add(Cue.speech, 'Fries is missing');
+    queue.add(Cue.speech, 'Fries is missing');
     expect(queue.waiting, 1);
-    queue.add(Cue.verified, 'Order verified. Seal the bag.', null);
+    queue.add(Cue.verified, 'Order verified. Seal the bag.');
     await settle();
     expect(speaker.log, [
       'Extra Cola.',
@@ -90,8 +90,8 @@ void main() {
   });
 
   test('a phrase that never starts is skipped after the timeout', () async {
-    queue.add(Cue.speech, 'Order 7. One item.', null);
-    queue.add(Cue.speech, 'Fries is missing', null);
+    queue.add(Cue.speech, 'Order 7. One item.');
+    queue.add(Cue.speech, 'Fries is missing');
     await settle();
     expect(speaker.log, ['Order 7. One item.']);
     await Future<void>.delayed(const Duration(milliseconds: 80));
@@ -105,8 +105,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 10));
       return speaker;
     }, startTimeout: const Duration(milliseconds: 1));
-    queue.add(Cue.speech, 'One', null);
-    queue.add(Cue.warning, 'Two', null);
+    queue.add(Cue.speech, 'One');
+    queue.add(Cue.warning, 'Two');
     await Future<void>.delayed(const Duration(milliseconds: 40));
     expect(opened, 1);
   });

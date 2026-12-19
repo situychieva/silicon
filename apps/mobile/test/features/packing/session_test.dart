@@ -1,22 +1,18 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:packcheck/features/catalog/catalog.dart';
-import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/application/session.dart';
 import 'package:packcheck/features/packing/data/capture.dart';
+import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
-import 'package:packcheck/features/packing/domain/engine/order.dart';
-import 'package:packcheck/features/packing/domain/engine/receipt.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
-
-import '../../support/scripted_vision_client.dart';
-
-import 'package:packcheck/features/vision/domain/vision_client.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../../support/mock_ocr.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -24,28 +20,18 @@ void main() {
   late Directory root;
   late PackingStore store;
   late PackingSession session;
-  late ScriptedVisionClient client;
   late List<Cue> cues;
   late List<String> words;
   final jpeg = Uint8List(3);
-  const held = FrameReport(itemsInHands: [1], handOverBag: true);
-  const unknown = FrameReport(unknownItemInHands: true, handOverBag: true);
-  const empty = FrameReport();
   Future<void> start({bool replay = false}) async {
-    session = PackingSession(store, client, (cue, said, _) {
+    session = PackingSession(store, (cue, said) {
       cues.add(cue);
       words.add(said);
     }, replay: replay);
     await session.load();
   }
 
-  Future<void> frames(List<Object> frames) async {
-    client.queueFrames(frames);
-    for (final _ in frames) {
-      await session.frame(jpeg, DateTime.now());
-    }
-    await session.saved;
-  }
+  Future<void> frame() => session.frame(jpeg, DateTime.now());
 
   setUp(() async {
     root = await Directory.systemTemp.createTemp('packing_session');
@@ -60,7 +46,6 @@ void main() {
       Product(name: 'Cheeseburger', photo: 'burger.jpg'),
       Product(name: 'French fries'),
     ]);
-    client = ScriptedVisionClient();
     cues = [];
     words = [];
     await start();
@@ -72,79 +57,100 @@ void main() {
     await root.delete(recursive: true);
   });
 
-  const pair = FrameReport(itemsInHands: [1, 1], handOverBag: true);
-  test('each item put in the bag is named with its count', () async {
-    await session.manual('97', {1: 2, 2: 1});
-    words.clear();
-    const away = FrameReport(itemsInHands: [1]);
-    await frames([away, held, held, empty, empty]);
-    await frames([away, held, held, empty, empty]);
-    expect(words, ['Cheeseburger, 1 of 2', 'Cheeseburger, 2 of 2']);
-    expect(cues.where((c) => c == Cue.added), hasLength(2));
-  });
-  test('two reported units held together credit two ordered units', () async {
-    await session.manual('98', {1: 2});
-    await frames([pair, pair, held, held]);
-    expect(session.lines.single.packed, 1);
-    await frames([empty, empty]);
-    expect(session.view, isA<VerifiedView>());
-  });
-  test('an extra unit in the same pickup blocks verification', () async {
-    await session.manual('99', {1: 1});
-    await frames([pair, pair, empty, empty]);
-    expect(session.checks.single.kind, DiscrepancyKind.extra);
-    expect(session.lines.single.packed, 1);
-  });
-  test('stale vision pauses counting and requires a bag check', () async {
-    await session.manual('100', {1: 1});
-    await session.frame(
-      jpeg,
-      DateTime.now().subtract(const Duration(seconds: 6)),
-    );
-    expect(session.canAnalyze, isFalse);
-    expect(session.checks.single.kind, DiscrepancyKind.visibilityGap);
-    expect(session.lines.single.packed, 0);
-  });
-  test('Finish is cleared by subsequent visual evidence', () async {
-    await session.manual('101', {1: 1});
-    session.finish();
-    expect(session.checks.single.kind, DiscrepancyKind.missing);
-    await frames([held, held, empty, empty]);
-    expect(session.view, isA<VerifiedView>());
-  });
   test(
-    'an interrupted pickup can be reconciled without reconnecting',
+    'each tap confirms one unit and complete lines cannot be overcounted',
     () async {
-      await session.manual('102', {1: 1});
-      await frames([
-        held,
-        held,
-        const VisionFailure(VisionFailureKind.network),
-      ]);
-      session.correct(session.checks.single.id, lineId: 1);
+      await session.manual('98', {1: 2, 2: 1});
+      words.clear();
+      session.markPacked(1);
+      expect(session.lines.first.packed, 1);
+      session.markPacked(1);
+      session.markPacked(1);
+      session.markPacked(99);
+      expect(session.lines.map((line) => line.packed), [2, 0]);
+      expect(words, ['Cheeseburger, 1 of 2', 'Cheeseburger, 2 of 2']);
+      session.markPacked(2);
       await session.saved;
       expect(session.view, isA<VerifiedView>());
+      expect(cues, [Cue.speech, Cue.added, Cue.added, Cue.added, Cue.verified]);
     },
   );
-  test('late observations cannot change a recovered order', () async {
-    session.dispose();
-    client = ScriptedVisionClient(
-      frames: const [held, held, empty, empty],
-      latency: const Duration(milliseconds: 10),
+
+  test(
+    'local label hints require two matching frames and never count a drop',
+    () async {
+      var rows = ['Cheeseburger'];
+      mockOcr((_) async => boxes(rows));
+      await session.manual('99', {1: 1});
+      String caption() => (session.view as ChecklistView).caption;
+      await frame();
+      expect(caption(), isNot(contains('Cheeseburger')));
+      await frame();
+      expect(caption(), 'Label matches Cheeseburger');
+      rows = [];
+      await frame();
+      await frame();
+      expect(caption(), isNot(contains('Cheeseburger')));
+      rows = ['French fries'];
+      await frame();
+      await frame();
+      expect(caption(), 'Not ordered · French fries');
+      rows = ['Cheeseburger', 'French fries'];
+      await frame();
+      await frame();
+      expect(caption(), isNot(contains('French fries')));
+      expect(session.lines.single.packed, 0);
+      expect(cues, [Cue.speech]);
+      expect(await store.orders(active: false), isEmpty);
+    },
+  );
+
+  test('a failed frame leaves Finish and manual checks available', () async {
+    await session.manual('100', {1: 1});
+    mockOcr((_) async => throw PlatformException(code: 'recognition'));
+    await frame();
+    expect(
+      session.problem,
+      'Could not read the label. Tap Retry or check items by hand',
     );
-    await start();
-    await session.manual('103', {1: 1});
-    final calls = [
-      for (int i = 0; i < 5; i++) session.frame(jpeg, DateTime.now()),
-    ];
-    expect(session.outstanding, 4);
-    session.pause('offline');
-    session.resume();
-    await Future.wait(calls);
+    expect(session.canAnalyze, isFalse);
+    session.finish();
+    session.markPacked(1);
     expect(session.lines.single.packed, 0);
-    expect(session.outstanding, 0);
-    expect(client.calls['frame'], 4);
+    final id = session.checks.single.id;
+    session.correct(id, lineId: 1);
+    session.correct(id, lineId: 1);
+    await session.saved;
+    expect(session.view, isA<VerifiedView>());
   });
+
+  test(
+    'only one frame runs at a time and a late result cannot resume a streak',
+    () async {
+      await session.manual('103', {1: 1});
+      final pending = Completer<Object?>();
+      var calls = 0;
+      mockOcr((_) {
+        calls++;
+        return pending.future;
+      });
+      final first = frame();
+      await frame();
+      expect(calls, 1);
+      session.pause('Camera interrupted');
+      session.resume();
+      pending.complete(boxes(['Cheeseburger']));
+      await first;
+      await frame();
+      expect(
+        (session.view as ChecklistView).caption,
+        isNot(contains('Cheeseburger')),
+      );
+      expect(session.lines.single.packed, 0);
+      expect(session.canAnalyze, isTrue);
+    },
+  );
+
   test(
     'refuses catalog changes mid-order and restores the old catalog',
     () async {
@@ -156,29 +162,24 @@ void main() {
   test(
     'receipt through verification, reset lock and restart deduplication',
     () async {
-      client.receipt = const ReceiptRead(
-        orderNumber: '1042',
-        lines: [
-          ReceiptLine(
-            printedName: 'Cheeseburger',
-            quantity: 1,
-            match: ReceiptLineMatch.catalog,
-            productId: 1,
-          ),
-        ],
-      );
-      await session.frame(jpeg, DateTime.now());
-      expect(client.calls, isEmpty);
+      var reads = 0;
+      mockOcr((_) async {
+        reads++;
+        return boxes(['#1042', '1 x Cheeseburger', 'Items: 1']);
+      });
+      await frame();
+      expect(reads, 0);
       await Future.wait([
         session.scan(() async => jpeg),
         session.scan(() async => jpeg),
       ]);
-      expect(client.calls['receipt'], 1);
+      expect(reads, 1);
       expect(session.references, hasLength(2));
       expect(session.references.first.packagingJpeg, isNotEmpty);
       expect(session.references.last.packagingJpeg, isNull);
       expect(cues, [Cue.speech]);
-      await frames([held, held, empty, empty]);
+      session.markPacked(1);
+      await session.saved;
       expect(session.view, isA<VerifiedView>());
       expect(session.canScan, isFalse);
       expect(cues, [Cue.speech, Cue.added, Cue.verified]);
@@ -194,22 +195,33 @@ void main() {
     },
   );
   test(
-    'two-frame label call credits one off-catalog variant after drop',
+    'off-catalog sizes remain distinct across manual confirmation and recovery',
     () async {
-      client.receipt = const ReceiptRead(
-        orderNumber: '1044',
-        lines: [smallFanta, largeFanta],
-      );
-      const view = LabelView(name: 'Fanta Orange', variant: '500 ml');
-      client.label = const LabelRead(
-        first: view,
-        second: view,
-        sameSingleItem: true,
-      );
+      var rows = [
+        '#1044',
+        '1 x Fanta Orange 0.5 L',
+        '1 x Fanta Orange 1 L',
+        'Items: 2',
+      ];
+      mockOcr((_) async => boxes(rows));
       await session.scan(() async => jpeg);
-      await frames([unknown, unknown, empty, empty]);
-      expect(client.calls['label'], 1);
-      expect(session.lines.map((e) => e.packed), [1, 0]);
+      rows = ['Fanta Grape 500 ml'];
+      await frame();
+      await frame();
+      expect(
+        (session.view as ChecklistView).caption,
+        isNot(contains('Label matches')),
+      );
+      rows = ['Fanta Orange 500 ml'];
+      await frame();
+      await frame();
+      expect(
+        (session.view as ChecklistView).caption,
+        'Label matches Fanta Orange 0.5 L',
+      );
+      expect(session.lines.map((e) => e.packed), [0, 0]);
+      session.markPacked(1);
+      await session.saved;
       session.dispose();
       await start();
       expect(session.lines.map((e) => e.packed), [1, 0]);
@@ -222,83 +234,65 @@ void main() {
       expect(session.view, isA<VerifiedView>());
     },
   );
-  test('a wrong flavor in the right size cannot verify the order', () async {
-    client.receipt = const ReceiptRead(
-      orderNumber: '1044',
-      lines: [smallFanta],
-    );
-    const grape = LabelView(name: 'Fanta', variant: 'Grape 500 ml');
-    client.label = const LabelRead(
-      first: grape,
-      second: grape,
-      sameSingleItem: true,
-    );
-    await session.scan(() async => jpeg);
-    await frames([unknown, unknown, empty, empty]);
 
-    expect(session.view, isA<ChecklistView>());
-    expect(session.lines.single.packed, 0);
-    expect(session.checks.single.kind, DiscrepancyKind.wrong);
-    expect(cues, [Cue.speech, Cue.warning]);
-    expect(await store.orders(active: false), isEmpty);
-
-    session.correct(session.checks.single.id); // Wrong bottle removed.
-    const orange = LabelView(name: 'Fanta Orange', variant: '500 ml');
-    client.label = const LabelRead(
-      first: orange,
-      second: orange,
-      sameSingleItem: true,
-    );
-    await frames([unknown, unknown, empty, empty]);
-    expect(session.view, isA<VerifiedView>());
-    expect(cues, [Cue.speech, Cue.warning, Cue.added, Cue.verified]);
-  });
   test(
-    'obscured frames never establish disappearance, restart requests review',
+    'unreadable receipt requires removal and a failed read allows manual entry',
     () async {
-      await session.manual('55', {1: 1});
-      const blind = FrameReport(viewBlocked: true);
-      await frames([held, held, blind, blind]);
-      expect(session.lines.single.packed, 0);
-      session.dispose();
-      await start();
-      expect(session.checks.single.kind, DiscrepancyKind.unknown);
-      session.correct(session.checks.single.id);
-      expect(session.lines.single.packed, 0);
+      mockOcr((_) async => boxes(['#1042', '1 x Cheeseburger']));
+      await session.scan(() async => jpeg);
+      expect(session.active, isFalse);
+      expect(session.waitForRemoval, isTrue);
+      session.removed();
+      mockOcr((_) async => throw PlatformException(code: 'image'));
+      await session.scan(() async => jpeg);
+      expect(
+        session.problem,
+        'Text recognition failed on this photo. Tap Retry',
+      );
+      expect(await store.used(), isEmpty);
+      await session.manual('1042', {2: 1});
+      expect(session.lines.single.productId, 2);
     },
   );
-  test(
-    'network loss pauses recognition and manual checks still work',
-    () async {
-      await session.manual('1', {1: 1});
-      await frames([
-        held,
-        held,
-        const VisionFailure(VisionFailureKind.network),
-      ]);
-      expect(session.canAnalyze, isFalse);
-      session.resume();
-      expect(session.checks.single.kind, DiscrepancyKind.unknown);
-      session.correct(session.checks.single.id, lineId: 1);
-      await session.saved;
-      expect(session.view, isA<VerifiedView>());
-    },
-  );
+
   test('abandoned receipt cannot start after a manual order', () async {
     final capture = Completer<Uint8List>();
     final scan = session.scan(() => capture.future);
     await session.manual('2', {2: 1});
     capture.complete(jpeg);
     await scan;
-    expect(client.calls, isEmpty);
     expect(session.lines.single.productId, 2);
   });
+  test(
+    'abandoned OCR cannot replace a manual order or start label checks',
+    () async {
+      final recognized = Completer<Object?>();
+      final started = Completer<void>();
+      mockOcr((_) {
+        started.complete();
+        return recognized.future;
+      });
+      final scan = session.scan(() async => jpeg);
+      await started.future;
+      await session.manual('2', {2: 1});
+      recognized.complete(boxes(['#1042', '1 x Cheeseburger', 'Items: 1']));
+      await scan;
+      expect(session.lines.single.productId, 2);
+      expect(await store.used(), {'2'});
+      expect(cues, [Cue.speech]);
+    },
+  );
+
   test('replay does not modify production history or session', () async {
     await session.manual('1', {1: 2});
     session.dispose();
     await start(replay: true);
     await session.manual('1', {1: 1});
-    await frames([held, held, empty, empty]);
+    mockOcr((_) async => boxes(['Cheeseburger']));
+    await frame();
+    await frame();
+    expect(session.lines.single.packed, 0);
+    session.markPacked(1);
     expect(session.view, isA<VerifiedView>());
     expect((await store.orders(active: true)).single.snapshot.totalUnits, 2);
     expect(await store.orders(active: false), isEmpty);
@@ -345,16 +339,3 @@ void main() {
     },
   );
 }
-
-const smallFanta = ReceiptLine(
-  printedName: 'Fanta Orange',
-  variant: '0.5 L',
-  quantity: 1,
-  match: ReceiptLineMatch.offCatalog,
-);
-const largeFanta = ReceiptLine(
-  printedName: 'Fanta Orange',
-  variant: '1 L',
-  quantity: 1,
-  match: ReceiptLineMatch.offCatalog,
-);

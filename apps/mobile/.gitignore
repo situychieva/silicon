@@ -47,5 +47,5 @@ app.*.map.json
 # Widget Preview related
 .widget_preview/
 
-# Private build-time secrets (flutter run --dart-define-from-file=dart_defines.local.json)
+# Local configuration
 *.local.json

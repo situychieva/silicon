@@ -36,28 +36,25 @@ class SpeechQueue {
   final Duration perCharacter;
 
   Future<Speaker>? _speaker;
-  final _waiting = <(Cue, String, DateTime?)>[];
+  final _waiting = <(Cue, String)>[];
   Cue? _current;
   String _words = '';
   bool _started = false, _stopFirst = false, _closed = false;
   int _id = 0;
   Timer? _watchdog;
 
-  /// When the camera frame behind the current phrase was captured.
-  DateTime? capture;
-
   /// The cue being spoken, or null when quiet.
   Cue? get current => _current;
   int get waiting => _waiting.length;
 
-  void add(Cue cue, String words, DateTime? at) {
+  void add(Cue cue, String words) {
     if (_closed || words.isEmpty) return;
     if (cue == Cue.verified) {
       _waiting.clear();
     } else {
       _waiting.removeWhere((w) => w.$1 == Cue.added || w.$2 == words);
     }
-    _waiting.add((cue, words, at));
+    _waiting.add((cue, words));
     final playing = _current;
     if (playing == null) {
       unawaited(_next());
@@ -89,7 +86,7 @@ class SpeechQueue {
 
   Future<void> _next() async {
     if (_current != null || _closed || _waiting.isEmpty) return;
-    final (cue, words, at) = _waiting.removeAt(0);
+    final (cue, words) = _waiting.removeAt(0);
     final id = ++_id;
     _current = cue;
     _words = words;
@@ -102,7 +99,6 @@ class SpeechQueue {
         await speaker.stop();
       }
       if (id != _id || _closed) return;
-      capture = at;
       await speaker.speak(words);
     } on Object {
       _finish(id);

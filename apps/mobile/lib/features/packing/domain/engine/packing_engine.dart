@@ -32,7 +32,7 @@ class PackingRules {
 }
 
 /// What the session should do after an engine step: feedback, storage and
-/// vision requests. The engine itself has no side effects.
+/// label checks. The engine itself has no side effects.
 sealed class PackingEffect {
   const PackingEffect();
 }
@@ -67,7 +67,7 @@ final class MissingReminder extends PackingEffect {
   final String message;
 }
 
-/// Send the `label` vision request for these two frames.
+/// A scripted pickup requires matching labels in both frames.
 final class LabelCheckRequested extends PackingEffect {
   const LabelCheckRequested(this.pickupId, this.seqs);
   final int pickupId;
@@ -362,7 +362,7 @@ class PackingEngine {
     return effects;
   }
 
-  /// Camera or network stopped. Automatic decisions pause.
+  /// Camera stopped. Automatic decisions pause.
   void interrupted(DateTime now) {
     if (_verified) return;
     _interruptedAt ??= now;
@@ -434,6 +434,19 @@ class PackingEngine {
         );
       }
     }
+    _afterChange(now, effects);
+    return effects;
+  }
+
+  /// A tap on a remaining checklist row confirms one unit. Open checks
+  /// must be resolved through their own actions before packing continues.
+  List<PackingEffect> markPacked(int lineId, DateTime now) {
+    final line = _lines[lineId];
+    if (status != OrderStatus.packing || line == null || line.complete) {
+      return const [];
+    }
+    final effects = <PackingEffect>[];
+    _credit(line, now, effects);
     _afterChange(now, effects);
     return effects;
   }

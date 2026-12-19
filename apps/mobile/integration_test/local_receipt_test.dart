@@ -1,16 +1,17 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
+import 'package:packcheck/features/catalog/local_menu_reader.dart';
+import 'package:packcheck/features/packing/domain/engine/label_matching.dart';
 import 'package:packcheck/features/packing/domain/engine/order.dart';
 import 'package:packcheck/features/packing/domain/engine/receipt.dart';
-import 'package:packcheck/features/vision/data/openai_vision_client.dart';
+import 'package:packcheck/features/vision/data/local_ocr.dart';
+import 'package:packcheck/features/vision/data/local_receipt_reader.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('Native receipt OCR starts a complete order without a key', (
-    tester,
-  ) async {
+  testWidgets('Native receipt OCR starts a complete order', (tester) async {
     final paper = img.Image(width: 1300, height: 850);
     img.fill(paper, color: img.ColorRgb8(255, 255, 255));
     const rows = [
@@ -43,13 +44,12 @@ void main() {
       );
     }
     const cola = CatalogProduct(id: 7, name: 'Coca-Cola', variant: '0.5 L');
-    final client = OpenAiVisionClient(readKey: () => null);
-    final result = await client.readReceipt(
+    final read = await readLocalReceipt(
       jpeg: img.encodeJpg(paper),
       catalog: const [cola],
     );
     final order = validateReceipt(
-      result.value,
+      read,
       catalog: const {7: cola},
       usedNumbers: {},
     );
@@ -59,5 +59,38 @@ void main() {
     expect(order.totalUnits, 5);
     expect(order.lines.first.name, 'Cheeseburger');
     expect(order.lines.last.productId, cola.id);
+  });
+
+  testWidgets('Native OCR reads a menu price and a matching package label', (
+    tester,
+  ) async {
+    final paper = img.Image(width: 1200, height: 400);
+    img.fill(paper, color: img.ColorRgb8(255, 255, 255));
+    void printLine(String line) {
+      img.drawString(
+        paper,
+        line,
+        font: img.arial48,
+        x: 180,
+        y: 175,
+        color: img.ColorRgb8(0, 0, 0),
+      );
+    }
+
+    printLine('Cheeseburger 25000');
+    final drafts = await readLocalMenu([img.encodeJpg(paper)]);
+    expect(drafts.single.name, 'Cheeseburger');
+    expect(drafts.single.price, 25000);
+    expect(drafts.single.needsReview, isTrue);
+    img.fill(paper, color: img.ColorRgb8(255, 255, 255));
+    printLine('Cheeseburger');
+    final rows = await readTextRows(img.encodeJpg(paper));
+    final line = OrderLine(
+      lineId: 1,
+      productId: null,
+      name: drafts.single.name,
+      expected: 1,
+    );
+    expect(matchVisibleLabel(rows, [], [line]), 'Label matches Cheeseburger');
   });
 }

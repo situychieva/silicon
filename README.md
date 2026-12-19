@@ -1,10 +1,10 @@
 # PackCheck
 
-AI-powered delivery packing assistant. A packer wears an iPhone on a neck mount and places the printed receipt beside the bag. The app reads the order, watches the packing, and speaks up if a wrong item goes in or something is missing before handoff. A merchant sets up by importing the menu they already have from screenshots or photos.
+PackCheck reads a printed restaurant order and helps the packer check each item before handoff. A merchant can import a menu from screenshots or photos and save packaging photos alongside the catalog.
 
-**v0 is a private demo on one team-owned iPhone.** Flutter owns the catalog, packing session and verification. Its [vision client](#vision-client) calls OpenAI directly using a temporary key in the private build. Receipt scans work offline. Automatic packing checks and menu import need internet. There is no PackCheck infrastructure to deploy. Keep this build on the demo phone.
+**The [mobile app](apps/mobile/README.md) runs offline.** Receipt scans, menu imports, live label hints and replay photos use native text recognition. The packer taps a checklist row for each unit packed. The phone stores the catalog and order history locally. No credentials or backend deployment are required.
 
-This is the 24-hour build plan. Prove hands-free packing with a manually entered catalog first, then add menu import. The current [mobile app](apps/mobile/README.md) runs live packing with OpenAI.
+This document includes the original 24-hour goals, scripted automatic packing rules and historical benchmarks. The running app cannot detect hands or bag movements from text. See the [mobile plan](docs/mobile-plan.md#3-packing-session-and-local-ocr) for the current behavior.
 
 ## Contents
 
@@ -29,7 +29,7 @@ This is the 24-hour build plan. Prove hands-free packing with a manually entered
 
 ## 1. The demo we are building toward
 
-This flow is the definition of done for P0. The printed receipt can include catalog products and clearly printed items missing from the catalog. Neither the catalog nor the order has a fixed item limit.
+This hands-free flow is a target for future on-device recognition. Today the packer confirms each unit. The printed receipt can include catalog products and clearly printed items missing from the catalog. Neither the catalog nor the order has a fixed item limit.
 
 **Example order #1042** includes a cheeseburger, French fries, chicken nuggets, apple pie and Coca-Cola, one of each. A Sprite from the same catalog sits on the counter as the wrong item.
 
@@ -46,7 +46,7 @@ This flow is the definition of done for P0. The printed receipt can include cata
 
 For a different receipt, use a catalog product outside the order for the wrong-item alert and leave one ordered item until after the pause. A clean run goes from receipt to verification without touching the phone. The target is 9 clean runs in 10 rehearsals with the full demo catalog.
 
-**Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the catalog. The checklist still starts at 0/5. Pack the bottle with the label visible for the [AI fallback](#off-catalog-items-p0). Repeat with a fresh order number and the size covered. The app should ask the packer to check the size before verifying.
+**Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the catalog. The checklist still starts at 0/5. Pack the bottle with the label visible for the [local label check](#off-catalog-items-p0). Repeat with a fresh order number and the size covered. The app should ask the packer to check the size before verifying.
 
 The pitch has three parts:
 
@@ -58,15 +58,13 @@ The pitch has three parts:
 
 ## 2. Scope
 
-### P0: must work live
+### Current packing flow
 
-1. Placing a receipt starts one order hands-free. The worn iPhone then samples camera frames for vision requests (mobile plan items 1, 2, 8, 9).
-2. The app recognizes any demo catalog product in the packer's hands, even when it isn't on the order.
-3. The Dart packing engine updates the checklist automatically through Riverpod (item 10).
-4. Wrong, extra and missing items raise a spoken, full-screen alert (item 11).
-5. A readable item missing from the catalog stays on the order. AI tries to identify it from the packaging, then asks the packer if uncertain. An incomplete or ambiguous receipt still requires a rescan or manual catalog entry.
-6. The order verifies itself when complete. Finish and manual confirmation are the escape hatch when a recognition is missed (item 12).
-7. A recorded backup video of the full script.
+1. Placing a receipt starts one order hands-free. Ambiguous receipts require another photo or manual order entry.
+2. The phone checks visible labels against the catalog and any off-catalog items on the order. A match is a hint only.
+3. Tap an unfinished row to confirm one packed unit. The Dart engine updates the checklist, reminds the packer of missing products and verifies the order when all counts and checks are complete.
+4. **Finish** opens a review of remaining items. Manual checks stay available if the camera or OCR fails.
+5. Replay uses the same label reader with a separate in-memory order.
 
 The local catalog starts empty. In **Restaurant & menu**, add each product with a name and a packaging photo. Save the catalog to make the products available for receipt matching, manual entry and recognition.
 
@@ -76,7 +74,7 @@ The local catalog starts empty. In **Restaurant & menu**, add each product with 
 2. Packaging photos taken in the app (item 7).
 3. Recognize two or more units of the same product in one order.
 4. Product photos cropped out of the menu images.
-5. End-of-pack check of the whole clip ([section 12](#12-fallbacks)).
+5. End-of-pack check of the whole clip on the device.
 6. Order history (item 14).
 7. After packer confirmation, suggest the receipt name, variant and a packaging frame for merchant review. Only merchant approval adds a product to the catalog.
 
@@ -84,12 +82,9 @@ The local catalog starts empty. In **Restaurant & menu**, add each product with 
 
 | Earlier plan | v0 |
 |---|---|
-| FastAPI, WebSockets, server database and session synchronization | Direct HTTPS calls to OpenAI. All packing decisions and durable app state stay on the phone. |
-| Per-stage import progress, blur detection, per-image retry, adding pages to an import | One model request for all images. The app shows `PROCESSING`, then `REVIEW`. Retry the batch on failure. |
-| OpenCV contrast, perspective and blur preprocessing | None. The model reads photographed menus as they are. |
-| Dedupe algorithm across screenshots | All images go in one request and the model returns one deduplicated list. |
-| 16-frame windows, with the model judging `ADD` and `REMOVE` | One question per frame, with a two-frame check for off-catalog items. Counting stays in code ([section 6](#6-packing-recognition)). |
-| Removal and bag-closing detection by vision | Rules: a packed item seen in hand again is removed, and an idle timer says what is missing. |
+| FastAPI, WebSockets, server database and session synchronization | All scanning, packing decisions and durable app state stay on the phone. |
+| Menu page uploads | Local OCR reads one page at a time. Dart merges drafts by name and variant. |
+| Automatic pickup and removal detection | Confirm each unit manually. The automatic rules remain covered by scripted tests ([section 6](#6-packing-recognition)). |
 | Receipt read from the video stream | One full-resolution receipt photo starts the order. Manual entry is the fallback ([section 7](#7-order-source)). |
 | 12 tables, order history, aliases | Local SQLite for the catalog, current session and receipt deduplication. No history screen in P0. |
 | Three checklist layouts for large orders | Unfinished lines in receipt order, then "+N more". |
@@ -100,16 +95,14 @@ The local catalog starts empty. In **Restaurant & menu**, add each product with 
 
 "Items" are the numbered rows in [`docs/mobile-plan.md`](docs/mobile-plan.md).
 
-| Hours | Mobile UI and camera | AI and vision client | Dart engine and storage | Done when |
+| Hours | Mobile UI and camera | On-device recognition | Dart engine and storage | Done when |
 |---|---|---|---|---|
-| 0–2 | Add private key entry. Test capture, frame sampling and a spoken alert (items 1, 2). Record chest-height clips. | Set up the [demo key](#private-demo-key), connect the direct client and time local receipt reads and frame requests from the iPhone. | Add the rehearsal products, agree on Dart observation types, prepare scripted inputs and clip replay. | The demo receipt is legible from the mount and the go/no-go below is answered |
-| 2–5 | Automatic receipt capture, spoken start, frame requests and checklist (items 8, 9, 10) | Separate off-catalog lines from ambiguous reads. Test the frame prompt with packaging photos. | Validate receipts, prevent duplicate starts, count in Dart and persist the session in SQLite. | A printed receipt starts the order and a live pickup ticks a line |
-| 5–11 | Rescan, manual entry, alerts, line confirmation, verification and reset (items 8, 11, 12) | Compare Terra and Sol on off-catalog clips. Tune on live runs and save failures for replay. | Handle two-frame checks, corrections, idle reminders, removal, blocked views, recovery and reset. | Five clean wearable runs, the first backup video and both outcomes of #1044 rehearsed |
-| 11–15 | Restaurant setup, menu batch, review, packaging photos (items 3 to 7, trimmed as in [section 8](#8-menu-import)) | Menu extraction prompt and schema. | Save reviewed catalog and photo references locally. | A receipt starts an order against the imported catalog |
+| 0–2 | Test capture, frame sampling and a spoken alert (items 1, 2). Record chest-height clips. | Check local OCR on the phone. | Add rehearsal products and prepare scripted inputs. | The demo receipt is legible from the mount |
+| 2–5 | Automatic receipt capture, spoken start, label hints and checklist (items 8, 9, 10) | Separate off-catalog lines from ambiguous reads. | Validate receipts, prevent duplicate starts and persist the session. | A printed receipt starts the order and tapping a row credits one unit |
+| 5–11 | Rescan, manual entry, alerts, line confirmation, verification and reset (items 8, 11, 12) | Test labels with different sizes and save failures for replay. | Handle corrections, idle reminders, recovery and reset. | Both outcomes of #1044 rehearsed |
+| 11–15 | Restaurant setup, menu batch, review, packaging photos (items 3 to 7) | Check menu rows and prices. | Save reviewed catalog and photo references locally. | A receipt starts an order against the imported catalog |
 | 15–18 | Integration and polish on the demo path only (item 13) | Accuracy numbers for the pitch | Test interruption and restart on the phone | Run on the phone alone, then mirror the screen. **Freeze at 18.** |
 | 18–24 | Rehearsals and demo mode (item 15) | Report measured accuracy and alert times | Replay any failures and check counts | Ten rehearsals, nine clean runs and a backup video ready with logistics |
-
-**Go/no-go at hour 2.** Pull about 50 frames from the clips and label them by hand: which product is in the hands, or none. Continue as planned if the model is right on about 9 in 10 and a request takes under about 2 seconds. Otherwise change approach before building more: first the same app with the phone on a stand at chest height, then the end-of-pack check in [section 12](#12-fallbacks). Both numbers are starting thresholds, not measurements.
 
 Record the backup video the first time the script works end to end, and replace it whenever a better run happens.
 
@@ -119,8 +112,8 @@ Record the backup video the first time the script works end to end, and replace 
 
 | Owner | Owns |
 |---|---|
-| Mobile UI and camera | Private developer settings, capture, frame sampling, manual entry, screens and native iOS speech. [Mobile plan](docs/mobile-plan.md). |
-| AI and vision client | Build the OpenAI adapter in Dart, define prompts and response schemas, label clips and measure accuracy and latency. The key owner sets spend limits and revokes the key after the demo. |
+| Mobile UI and camera | Capture, frame sampling, manual entry, screens and native iOS speech. [Mobile plan](docs/mobile-plan.md). |
+| On-device recognition | Integrate native text recognition, label clips and measure accuracy and latency. |
 | Dart engine and storage | Own the Riverpod session, pure Dart counting and verification, SQLite recovery, local catalog and replay tests inside the Flutter project. |
 | Logistics | The mount, real packaging, a rigid paper bag, printed tickets, the backup video, the pitch deck. |
 
@@ -138,7 +131,7 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 | Feedback | Voice first, full-screen colour second, vibration only if it can be felt on the mount |
 | Bag | Rigid paper bag with an open top, short enough that the camera sees the opening |
 | Products | Real packaging for every item in the chosen order and the wrong item. Bring a wrapped cheeseburger, fries carton, nuggets box, apple pie sleeve, Coca-Cola, Sprite and a 0.5 L Fanta Orange for #1044. |
-| Network | Test direct OpenAI calls from the phone on venue Wi-Fi and cellular data. |
+| Network | Rehearse scanning and packing in airplane mode. |
 | Judges' view | AirPlay to a Mac. Fallback: a USB cable and QuickTime Player, New Movie Recording, with the iPhone as the camera. |
 
 ```text
@@ -166,40 +159,17 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 
 ### How it works
 
-1. During an active order the phone samples JPEGs from the camera and numbers them in capture order.
-2. The [vision client](#vision-client) sends each selected frame and compact catalog references directly to `gpt-6.1-terra`. Only an unknown item on an order with off-catalog lines can trigger a second pass.
-3. The app applies observations in capture order. Pure Dart rules produce counts, alerts and verification. Riverpod exposes the resulting session to the UI.
-
-The regular pass gets the catalog names and packaging photos. Neither pass receives the extracted order. Both must use only evidence on the item in hand and ignore any receipt visible on the counter.
-
-### The question per frame
-
-The model answers with this structure and nothing else:
-
-```json
-{
-  "items_in_hands": [9],
-  "unknown_item_in_hands": false,
-  "hand_over_bag": true,
-  "bag_visible": true,
-  "view_blocked": false
-}
-```
-
-`items_in_hands` holds catalog product ids, one entry per physical item, so two cheeseburgers are two entries. Empty hands are an empty list.
+1. During an active order the phone samples up to two JPEGs per second from the camera. Replay uses selected photos in order. Only one label read runs at a time.
+2. The phone looks for a whole row of text matching one known product and variant in two consecutive frames. It can show a label match, a warning for a catalog product outside the order, or a reminder that a line is already complete.
+3. Text can be visible on a package, a receipt or the counter. Only packer confirmation changes counts. A failed scan or disappearing label never counts as a drop.
 
 ### Off-catalog items (P0)
 
-1. **Keep the normal checks running.** Catalog matches follow the usual rules, including wrong and extra products. If the order has an off-catalog line and Terra sees an unknown item in hand for two consecutive analyzed frames, send both JPEGs in one [multi-image request](https://developers.openai.com/api/docs/guides/images-vision) per pickup. Start with Terra at `detail: high` and low reasoning effort. Keep processing incoming frames.
-2. **Read the package independently.** Ask for the visible label text, product name and variant in each frame. Return null for anything unclear. Both views must show the same single item and support exactly one off-catalog line, including any printed size or flavor. “Fanta Orange 500 ml” can match “Fanta Orange 0.5 L”. An orange bottle alone cannot.
-3. **Check the packing action.** Apply the usual in-hand, over-bag and disappearance rules to the identified line, including frames received while waiting. A label match alone never increments a count. A withdrawn item counts zero. A completed line still participates in extra and removal checks. A clearly different product or size absent from the entire order triggers `WRONG` over the bag.
-4. **Ask when unsure.** If the item reaches the bag and the evidence is ambiguous or the request fails, raise `UNKNOWN`. Allow at most four seconds from first seeing it over the bag for a result, leaving time for the spoken alert. The packer confirms one unit on a specific line or says the item was not packed. Never assign an item just because one line remains.
-
-Hold verification while a check is pending. Finish sends pending checks to manual review. Apply each result once to the original order and pickup. Ignore late replies after timeout, correction, withdrawal, a visibility gap or reset.
+Keep the printed name and size on the checklist. The label reader compares normalized units so “Fanta Orange 500 ml” can match “Fanta Orange 0.5 L”. Different flavors or ambiguous labels produce no match. Check the packaging and tap the correct row. Use **Finish** to review anything outstanding.
 
 ### The rules
 
-Every value is a starting point to tune on the clips.
+The engine also supports the following **scripted** observations for testing future automatic recognition. The live scanner supplies text hints only. Timers, confirmations and verification run in the live app.
 
 | Rule | Starting value |
 |---|---|
@@ -215,28 +185,9 @@ Every value is a starting point to tune on the clips.
 
 Known limits of these rules: an item set down out of the hands near the bag counts as packed, and two identical items grabbed together count once unless the model lists both. If clips show either, the fix belongs in the rules.
 
-Counting and precise spatial judgment are [documented weak spots](https://developers.openai.com/api/docs/guides/images-vision#limitations) of the vision models, which is why they live in code we can replay and debug. Naming a product in a hand is what the model is good at.
-
-### Model settings for the regular frame stream
-
-| Setting | Starting value | Why |
-|---|---|---|
-| Model | [`gpt-6.1-terra`](https://developers.openai.com/api/docs/models/gpt-6.1-terra) | Takes images, not video. Its docs name matching product photos to catalog entries as a use. |
-| Reasoning effort | `none` | The default is `medium`, which slows every frame |
-| Frame detail | `detail: low` | About 170 tokens for a 960×540 frame instead of about 610. Raise it if small items are missed. |
-| References | One compact 512×288 packaging photo per product on a plain background at `detail: low`, same order every request | Cut request size by 82% in the [benchmark](#packing-latency-benchmark). Check that real labels stay legible. |
-| Request layout | Instructions and reference photos in the first `developer` message, explicit cache breakpoint at its end, live frame last | Reuse the catalog at 5% of the regular input price. |
-| Output | Structured Outputs with the schema above | No parsing code |
-| Ordering | Send requests concurrently and apply answers in frame order (`seq`) | Sustain two requests per second while preserving the order the rules depend on. |
-| Service tier | Standard (`service_tier: "default"`) | Try `"fast"` if live feedback is too slow. It doubles the price. |
-
-Frame detail estimates use the patch rule documented for the GPT-6 family. Check `usage` with the real catalog before relying on them.
-
-Each product adds a reference photo to every request. Measure input tokens per request with the full demo catalog and multiply by 120 at two requests per second to estimate tokens per minute. Cached tokens still count toward the tokens-per-minute limit, so check the key's limit in the first hour.
-
 ### Packing latency benchmark
 
-**Start with Standard and compact references.** Median item confirmation took 2.58 seconds. With the same compact references, Fast saved about 0.3 seconds at twice the cost.
+**Historical cloud experiment.** The current scanner has no remote inference path. The following measurements describe the earlier prototype.
 
 On 19 December 2026 we sent 480 timed frames to the live Terra API on one Mac. Each setting had two 30-second runs at 2 frames per second, with five simulated drops per run. We reversed the order of the settings for the second round. The 960×540 camera frames stayed the same. Switching the six synthetic references from 960×540 to 512×288 on a plain background reduced the average request from 743 KB to 136 KB.
 
@@ -249,15 +200,13 @@ On 19 December 2026 we sent 480 timed frames to the live Terra API on one Mac. E
 
 API times measure the round trip for each frame. Item times run from a simulated drop halfway between samples to the second empty-hand result in sequence. That takes 0.75 seconds of sampling plus the time to receive that result and any earlier frames still pending. One 12.65-second request delayed several later results.
 
-Only 88 of 120 compact Standard requests finished within two seconds. The Mac simulation excluded phone capture, audio and off-catalog checks. At hour 2, use real packaging to measure upload size and time from phone capture through OpenAI to a spoken test alert. Repeat with the live rules in place to measure drop-to-beep delay and time to the spoken wrong-item alert.
+Only 88 of 120 compact Standard requests finished within two seconds. The Mac simulation excluded phone capture, audio and off-catalog checks.
 
 The [request log](docs/benchmarks/terra-2026-12-19.csv) covers the 480 frames, four warmups, two receipt scans and one connectivity test. Estimated spend was $0.39 in total. To reproduce the table, group `stream` rows by tier and references. Use `http_s` for API times and add 0.75 seconds to `ordered_lag_s` at frames 10, 22, 34, 46 and 58 of each run for item times. Each bag includes 60 frames and one receipt at the same tier.
 
 ### Expected API cost per bag
 
-**Local receipts cost no API tokens.** At the measured Standard rate below, 60 cached frames cost about $0.027 before retries and label checks. The following benchmark includes the earlier cloud receipt read.
-
-**Budget $0.05 per bag** for a 30-second pack with the demo catalog. At 1,000 bags a day, that rounded estimate comes to $50 a day or $1,500 over 30 days. These are projections until we measure real packs.
+These historical costs inform the [business scenarios](#14-tashkent-business-plan). The current app incurs no per-image API fees. The earlier 30-second estimate rounded up to $0.05 per bag.
 
 | Packing time | Frames analyzed | Estimated cost including receipt |
 |---|---:|---:|
@@ -265,25 +214,19 @@ The [request log](docs/benchmarks/terra-2026-12-19.csv) covers the 480 frames, f
 | 30 seconds | 60 | $0.045 |
 | 60 seconds | 120 | $0.072 |
 
-The projections use benchmark token counts and [GPT-6.1 Terra standard rates](https://developers.openai.com/api/docs/models/gpt-6.1-terra) per million tokens ($1 input, $0.05 cached input, $1.25 for 30-minute cache writes and $5 output).
+The calculations used the benchmark token counts and historical rates per million tokens ($1 input, $0.05 cached input, $1.25 for 30-minute cache writes and $5 output).
 
 - Add one 12 MP receipt scan per bag. The single Standard scan took 4.01 seconds and cost $0.0186.
 - Add $0.000445 per frame on average. All 480 timed frames reused 1,221 cached tokens after warmup, with 181 new input tokens and 40–41 output tokens each.
 - A 30-second, five-item bag averages about $0.009 per item including the receipt. A cold start adds about $0.0015 for the first cache write.
 
-With caching disabled for all requests, the same token counts would cost about $0.11 per 30-second bag. A larger catalog, retries and off-catalog checks can raise the cost. Menu import is a separate setup expense.
-
-### Compare once, early
-
-Use the earlier 16-frame approach as a replay comparison only. The live packing engine decides `ADD` and `REMOVE` in Dart.
-
-For the second pass, compare Terra with [GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol) in replay using the same frame pairs, prompt, image detail and reasoning effort. Record correct automatic matches, false matches, manual checks, time to feedback and cost per order. Exclude any model with a false match or an alert taking five seconds or longer. Choose the qualifying model with more correct matches, keeping Terra on a tie. Run only the selected model for each live second pass. If neither qualifies, require manual checks for off-catalog items.
+With caching disabled for all requests, the same token counts would cost about $0.11 per 30-second bag. That estimate excluded larger catalogs, retries, off-catalog checks and menu import.
 
 ### On-device catalog matching
 
 **Post-demo trial for v2.** Start with one clear photo of the actual package per product variant. During onboarding, generate 20 additional views of each photo by changing rotation, framing, zoom, perspective, lighting and blur. Use MobileCLIP-S0 to encode each view, including the original, as a vector of numbers (an embedding). Store the 21 embeddings on the phone.
 
-During packing, encode each held item once per analyzed frame. Search the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. Rank each product by its closest view and keep the top three distinct products. In the [post-demo trial](docs/mobile-plan.md#7-on-device-catalog-matching), run this alongside Terra. Local predictions cannot tick a line, clear an alert or verify an order.
+During packing, encode each held item once per analyzed frame. Search the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. Rank each product by its closest view and keep the top three distinct products. In the [post-demo trial](docs/mobile-plan.md#7-on-device-catalog-matching), compare the results with labeled clips. Local predictions cannot tick a line, clear an alert or verify an order.
 
 #### Catalog augmentation benchmark
 
@@ -306,10 +249,10 @@ Every test item had a catalog entry. When we restricted the catalog to six produ
 
 ### P0 starts with the printed receipt
 
-1. **Place the receipt.** With no active order, the phone shows "Place receipt beside bag". When the receipt is steady, the phone captures one full-resolution JPEG and waits for the read to finish before taking another.
+1. **Place the receipt.** With no active order, the phone shows "Scan receipt". When the receipt is steady, the phone captures one full-resolution JPEG and waits for the read to finish before taking another.
 2. **Read the whole order.** Run [on-device text recognition](apps/mobile/README.md#on-device-receipts) on the photo. Match the order number and item rows locally. Include a printed footer, preferably the total unit count. Distinguish unique catalog matches, clear off-catalog items, ambiguous matches and cropped or unreadable text.
-3. **Start packing.** The Dart engine requires an order number, at least one item and positive whole quantities. Keep each clear off-catalog item on this order only with `product_id: null`. Once every line is accounted for, save the order and its number together in SQLite. Start frame analysis and announce the order number and total quantity once, including off-catalog items.
-4. **Wait for the next receipt.** After verification the phone stops frame requests, clears the active order and waits for the old receipt to leave view. Keep used numbers for the session so retries, app restarts and repeat scans cannot start the same number twice.
+3. **Start packing.** The Dart engine requires an order number, at least one item and positive whole quantities. Keep each clear off-catalog item on this order only with `product_id: null`. Once every line is accounted for, save the order and its number together in SQLite. Start label reading and announce the order number and total quantity once, including off-catalog items.
+4. **Wait for the next receipt.** After verification the phone stops reading labels, clears the active order and waits for the old receipt to leave view. Keep used numbers for the session so retries, app restarts and repeat scans cannot start the same number twice.
 
 ### If the receipt is incomplete or ambiguous
 
@@ -327,7 +270,7 @@ At chest height a 960-pixel packing frame covers about 80 cm of counter, leaving
 
 1. Open **Restaurant & menu**. The restaurant name is optional.
 2. Pick screenshots from the gallery, photograph printed pages, or both. The app re-encodes to JPEG and caps the long edge at about 2,000 px.
-3. Send the batch in one vision request. Show `PROCESSING` while it runs and open `REVIEW` with the deduplicated product list. Keep the selected images available for retry if it fails.
+3. Tap **Read on device**. The phone reads the pages one at a time and merges matching products. Keep the selected images available for retry if a page fails.
 4. Rename, correct prices, remove or add products. Save the reviewed catalog in one SQLite transaction.
 5. Store new packaging photos on the phone and link them to their product variants.
 
@@ -335,17 +278,15 @@ Target for a small menu: from the first screenshot to a saved catalog in under t
 
 ### Extraction rules
 
-- Names stay in the menu's own language: Uzbek, Russian or English.
-- Sizes and variants stay separate products: Coca-Cola 0.5 L and 1 L are two.
-- A product that appears on overlapping screenshots appears once.
-- A field that cannot be read is empty. Nothing is invented.
-- Conflicting prices for the same product set `needs_review`.
+- Use one product per row with an optional size and trailing price. The bundled Android reader supports Latin script.
+- Sizes and variants stay separate. Matching names and variants across pages merge into one draft.
+- Review every draft, remove headings and check conflicting prices before saving.
 
 ### Packaging photos
 
 Menu photos do not identify packaged food. A plated cheeseburger looks nothing like a wrapped one. Collect one packaging photo per unbranded catalog item and flag any missing photos for review. A clearly labeled bottle can also be checked without a reference via the off-catalog flow. An unmarked wrapper requires a packer check.
 
-For [local matching](#on-device-catalog-matching), photograph each variant against a plain background with the name, size and flavor visible. Retake a photo if glare or fingers hide the distinguishing mark. Keep the original for the catalog. The extra views stay on the device and never enter the Terra prompt.
+For [local matching](#on-device-catalog-matching), photograph each variant against a plain background with the name, size and flavor visible. Retake a photo if glare or fingers hide the distinguishing mark. Keep the original for the catalog. Keep the extra views on the device.
 
 In the demo the presenter photographs one item live. The rest are done beforehand.
 
@@ -358,6 +299,8 @@ Cropping product photos out of the menu images is P1. Until then the app shows p
 ## 9. App screens
 
 ### Packing mode, landscape
+
+These are design targets. The current app shows label hints and requires confirmation by tapping an item or using **Finish**.
 
 Packing also turns to portrait. The camera sits above the remaining list, and alerts show the picture above the words.
 
@@ -447,64 +390,33 @@ Packing also turns to portrait. The camera sits above the remaining list, and al
 └────────────────────────────────────┘
 ```
 
-Merchant mode also holds the restaurant name and menu upload. "Save & start packing" opens the receipt scanner. Manual order entry is available from the failed scan screen.
+Merchant mode also holds the restaurant name and menu import. Save the catalog and select **Start packing** to open the receipt scanner. Manual order entry is available from the failed scan screen.
 
 ---
 
 ## 10. Architecture and contracts
 
-The iPhone owns one packing session. v0 needs no PackCheck login, proxy, application server or remote database. Receipt stills are processed locally. Packing frames (which may include the paper), packaging references and menu images go to OpenAI when cloud recognition is enabled.
+The phone owns the packing session. The camera and photo picker feed a single [on-device OCR channel](apps/mobile/lib/features/vision/data/local_ocr.dart). Dart validates receipts, prepares menu drafts and displays label hints. Packaging photos are stored as local files for the checklist.
 
 ```mermaid
 flowchart LR
-    subgraph Phone["iPhone · Flutter"]
-        Camera[Camera and photo picker] --> Client[VisionClient]
-        Catalog[Local catalog and photos] --> Client
-        Client -->|Receipt, frame and label results| Engine[Pure Dart packing engine]
-        Client -->|Menu draft| Review[Merchant review]
-        Review -->|Save| Catalog
-        Engine --> Session[Riverpod session]
-        Session -->|Manual corrections| Engine
-        Session <--> DB[(Local SQLite)]
-        Catalog <--> DB
-        Session --> UI[Checklist, alerts and iOS speech]
-    end
-    Client <-->|Frames, labels and menus over HTTPS| AI[OpenAI Responses API]
+    Camera[Camera and photo picker] --> OCR[Apple Vision or bundled ML Kit]
+    OCR -->|Receipt rows| Parser[Receipt validation]
+    OCR -->|Menu rows| Review[Merchant review]
+    OCR -->|Live or replay text| Hints[Label hints]
+    Catalog[Local catalog] --> Parser
+    Catalog --> Hints
+    Review -->|Save| Catalog
+    Parser --> Engine[Pure Dart packing engine]
+    Engine --> Session[Riverpod session]
+    Session -->|Packer confirmations| Engine
+    Session <--> DB[(Local SQLite)]
+    Catalog <--> DB
+    Session --> UI[Checklist, alerts and speech]
+    Hints --> UI
 ```
 
-### What runs on the phone
-
-| Responsibility | v0 choice |
-|---|---|
-| Catalog | Save products in SQLite and packaging photos in app storage. Preserve merchant edits across launches. |
-| Capture and networking | Flutter camera and photo picker. A dedicated Dio client sends individual requests to OpenAI. |
-| Packing | Pure Dart validates receipts and turns observations, elapsed time and packer corrections into counts, alerts and verification. |
-| Session | A Riverpod controller saves accepted changes locally and publishes the checklist. Restore the active order, counts, unresolved checks and used receipt numbers from SQLite. |
-| Feedback | Native iOS text-to-speech via `flutter_tts`, plus beeps, haptics and the [packing screens](#9-app-screens). |
-
-### Vision client
-
-Define a Dart `VisionClient` interface with four operations. For v0, `OpenAiVisionClient` delegates receipt reads to local OCR. For the other operations it builds the prompts, selects the model and output schema, and calls the [Responses API](https://developers.openai.com/api/docs/guides/images-vision) at `POST https://api.openai.com/v1/responses`. It validates the result and returns typed data and usage. Order state, frame sequencing and pickup identity stay in Dart.
-
-| Operation | Input | Client returns |
-|---|---|---|
-| `receipt` | Receipt JPEG and catalog, on device only | Order number, printed lines, quantities, match and readability flags |
-| `frame` | One sampled JPEG and compact references for the full catalog | [In-hand items, bag and visibility observations](#the-question-per-frame) |
-| `label` | Two frames of the same unknown pickup | Visible label text, name and variant for each view |
-| `menu` (P1) | Batch of menu photos or screenshots | Deduplicated product drafts and review flags |
-
-Return a clear error on refusal, invalid output, rate limit or timeout. A failed observation must never count as empty hands.
-
-The [REST](contracts/api.md) and [WebSocket](contracts/ws-packing.md) drafts describe the earlier server design. They are archived. Use the table above and the [mobile session flow](docs/mobile-plan.md#3-packing-session-and-vision-requests) for v0.
-
-### Private demo key
-
-[OpenAI advises against using API keys in mobile apps](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety). A key in a running app can still be extracted. Limit this exception to the developer's own demo phone and replace the direct client before distributing any build.
-
-1. **Before rehearsal**, create a temporary key for a dedicated demo project. Limit its permissions and lifetime, set a spend limit with hard enforcement where available and monitor usage. Alerts alone do not stop requests.
-2. **Before building**, put the key in the git-ignored `apps/mobile/dart_defines.local.json` and build with `--dart-define-from-file`. The app has no key-entry screen. Keep the key out of source, assets, SQLite, logs and crash reports, and never share the build.
-3. **After an app restart**, restore the order locally. The built-in key is there from the first screen, so live calls resume. Receipt scans and manual checks need no key.
-4. **After the demo**, revoke the key in OpenAI and remove the build from the phone.
+The [REST](contracts/api.md) and [WebSocket](contracts/ws-packing.md) drafts describe an archived server design. See the [mobile session flow](docs/mobile-plan.md#3-packing-session-and-local-ocr) for the current implementation.
 
 ---
 
@@ -544,11 +456,7 @@ Recorded in the first two hours and extended every time a live run fails. Each c
 | 12 | P1: two cheeseburgers, one after the other | Two adds |
 | 13 | P1: one item in each hand | Two adds |
 
-Replay recorded JPEGs through the same vision client and Dart engine used by the camera. Compare actual and expected events, count passing clips and report median request time. Repeat after every prompt or rule change.
-
-Unit-test the counting rules with scripted answers and no API calls. Include timeout followed by a late match, repeated manual confirmation, Finish while waiting and a reply from a previous order. No case may double-count, skip a unit or verify with a pending check.
-
-Test receipts with local OCR and mock OpenAI responses for frames, labels and menus. Verify that missing or rejected credentials stop live calls without exposing the key. Interrupt connectivity mid-pickup and relaunch the app. Check that counts and the saved key survive. Require a check for the gap and ignore stale responses. Rehearse once on cellular with the laptop off.
+Use scripted observations for automatic packing rules, including late results, corrections and duplicate confirmations. Use real JPEGs for OCR and replay tests. Check that visible or disappearing labels never change counts. Interrupt a read and relaunch the app. Confirm that the saved order, pending checks and packed quantities survive.
 
 ### Targets
 
@@ -564,8 +472,6 @@ Test receipts with local OCR and mock OpenAI responses for frames, labels and me
 
 These are targets to check, not results. The measured clip results go in the pitch.
 
-During rehearsals, time local receipt reads and log API `usage` for each frame, retry and off-catalog check. Price uncached input, cache writes, cache reads and output separately. Divide total API spend by completed bags and compare it with the [per-bag estimate](#expected-api-cost-per-bag).
-
 ---
 
 ## 12. Fallbacks
@@ -573,18 +479,12 @@ During rehearsals, time local receipt reads and log API `usage` for each frame, 
 | Problem | Fallback |
 |---|---|
 | The mount is late or swings too much | The same app with the phone on a stand at chest height |
-| Recognition fails the hour-2 check | The stand first. Then the end-of-pack check below. |
-| The live loop is too slow | Fewer frames per second, smaller frames, Fast mode. Then the end-of-pack check. |
-| A recognition is missed during the live demo | Finish, confirm the item by hand, carry on |
+| Labels are unreadable or the camera stops | Check packaging by hand. Tap each row or use Finish to confirm the remaining items. |
 | The receipt is unreadable or ambiguous | Reposition and rescan. Manual entry is available for a complete catalog order. |
-| A clearly printed product is absent from the catalog | Keep it on the checklist. Try the two-frame check, then ask the packer if it remains uncertain. |
-| Menu import is not ready or fails on stage | Use the manually entered catalog and say so |
-| Venue Wi-Fi fails | Switch the phone to cellular data |
+| A clearly printed product is absent from the catalog | Keep it on the checklist and ask the packer to confirm it. |
+| Menu import fails | Retake the unreadable page or enter products manually. |
 | AirPlay fails | USB cable and QuickTime Player, New Movie Recording, with the iPhone as the camera |
-| Live recognition is unreliable at the venue | Replay recorded frames through the same pipeline (`FrameSource` in the mobile plan), labeled as recorded |
-| Internet or OpenAI is down | Pause automatic recognition, preserve local progress and offer manual checks. Use the labeled backup video for the presentation. |
-
-**End-of-pack check (untested P1 contingency).** If the live loop fails the early check, test sending a whole clip directly to GPT-6.3 Astra with the [`video_read` tool](https://developers.openai.com/api/docs/guides/tools-video-understanding). Check upload limits and latency first. This would catch mistakes before handoff without an instant alert and would require adding a video operation to the client.
+| Live label recognition is unreliable at the venue | Replay selected photos through the same local OCR, labeled as recorded. |
 
 ---
 
@@ -596,8 +496,8 @@ During rehearsals, time local receipt reads and log API `usage` for each frame, 
 - No cameras to install.
 - No model training.
 - Setup from the menu the restaurant already has.
-- The packer places the receipt beside the bag and packs hands-free. Manual entry is available if the receipt cannot be read.
-- A missing catalog entry stays on the checklist. The app can read a visible package label or ask the packer for confirmation.
+- The packer places the receipt beside the bag and taps each item as it goes in. Manual entry is available if the receipt cannot be read.
+- A missing catalog entry stays on the checklist. The app can match a visible package label to its printed name and size.
 
 Say these plainly, because the judges will ask:
 
@@ -621,7 +521,7 @@ Say these plainly, because the judges will ask:
 | Days 31–60 | Supervise 2,000 comparable orders. At each branch, compare 500 packed as usual with 500 assisted by PackCheck. |
 | Days 61–90 | Review savings and packing times with managers, test both prices and win one paying branch. |
 
-Keep the private v0 demo on the team's iPhone. Validate live recognition and review privacy before testing real orders. Independent merchant use requires [v1's API proxy](#16-roadmap) with production access controls.
+Keep the private v0 demo on the team's iPhone. Validate live recognition and review privacy before testing real orders. The cloud pricing scenarios below use historical benchmarks. The current app runs offline.
 
 <details>
 <summary>Who to sell to first</summary>
@@ -648,7 +548,7 @@ Keep the private v0 demo on the team's iPhone. Validate live recognition and rev
 | Gross profit after recognition and support | 245,000 UZS | 235,000 UZS |
 | Gross margin | 41% | 60% |
 
-One check covers one bag. The [30-second demo estimate](#expected-api-cost-per-bag) of $0.05 converts to about 610 UZS at [12,168.34 UZS/USD on 18 December 2026](https://cbu.uz/uz/arkhiv-kursov-valyut/json/USD/2026-12-18/). The receipt scan alone cost $0.0186 (~226 UZS). Test local receipt reading and item recognition on the phone, counting cloud fallbacks and retries toward the 35 UZS average. [Delever's kitchen display module](https://delever.io/pricing) lists at 390,000 UZS/month, a local price reference for a different product.
+One check covers one bag. The [30-second demo estimate](#expected-api-cost-per-bag) of $0.05 converts to about 610 UZS at [12,168.34 UZS/USD on 18 December 2026](https://cbu.uz/uz/arkhiv-kursov-valyut/json/USD/2026-12-18/). The receipt scan alone cost $0.0186 (~226 UZS). Measure the operating costs of local recognition against the 35 UZS target. [Delever's kitchen display module](https://delever.io/pricing) lists at 390,000 UZS/month, a local price reference for a different product.
 
 **Revenue and gross profit in millions of UZS** at the volumes above.
 
@@ -702,20 +602,19 @@ These are planning allowances. Track founder hours separately. Under the cap, st
 
 | Path | Owner | What |
 |---|---|---|
-| `apps/mobile/` | Mobile, AI and engine | Flutter screens, camera, vision client, Dart rules, local data and tests |
-| `apps/backend/` | Future v1 work | Reserved for the public beta proxy. No v0 deployment. |
+| `apps/mobile/` | Mobile, AI and engine | Flutter screens, camera, native OCR, Dart rules, local data and tests |
+| `apps/backend/` | Future v1 work | No service required for scanning or packing. |
 | `contracts/` | Everyone | Archived drafts from the earlier full backend design |
 | `fixtures/` | Everyone | Sample menus, receipts and short recorded footage for tests and the demo |
 | `docs/` | Everyone | Mobile plan, benchmarks and notes |
 
 - Keep changes small, one feature per PR into `main`. Use `mobile/<nn>-<feature>` for Flutter work and `ai/<feature>` for vision work, with the corresponding `[mobile]` or `[ai]` title prefix.
-- Agree on the [vision inputs and outputs](#vision-client) in the first two hours. Update the table and client tests together when they change.
-- Keep `main` runnable. Run `flutter analyze` and `flutter test` with mocked OpenAI responses.
+- Keep `main` runnable. Run `flutter analyze`, `flutter test` and the native OCR smoke test described in the [mobile guide](apps/mobile/README.md).
 
 ---
 
 ## 16. Roadmap
 
-- **v0 · Private hackathon demo.** One phone, local state and direct OpenAI calls. P0 and P1 are priorities within v0. Packing comes first, then menu import.
-- **v1 · Public beta.** Replace the direct adapter with `ProxyVisionClient` behind the same interface. Remove key entry from distributed builds. A stateless function holds the OpenAI key, owns prompts and schemas, and enforces access, rate and upload limits. Packing rules stay in Dart.
-- **v2 · Production.** Add on-device recognition with cloud fallback once [wearable trials](docs/mobile-plan.md#7-on-device-catalog-matching) pass. The [91.2% top-1 result](#catalog-augmentation-benchmark) measured still images and cannot establish whether an item went into a bag. Add backend services for multi-device synchronization, merchant accounts, analytics or POS integration as needed.
+- **v0 · Private hackathon demo.** On-device receipt and menu OCR, package label hints, manual confirmations and local history.
+- **v1 · Public beta.** Validate local recognition, reliability and privacy with real packaging and operators.
+- **v2 · Production.** Evaluate automatic on-device recognition through [wearable trials](docs/mobile-plan.md#7-on-device-catalog-matching). The [91.2% top-1 result](#catalog-augmentation-benchmark) measured still images and cannot establish whether an item went into a bag. Add backend services for multi-device synchronization, merchant accounts, analytics or POS integration as needed.

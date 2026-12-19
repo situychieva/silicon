@@ -1,0 +1,174 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:packcheck/features/catalog/catalog.dart';
+import 'package:packcheck/features/catalog/local_menu_reader.dart';
+import 'package:packcheck/features/packing/domain/engine/order.dart';
+import 'package:packcheck/features/packing/domain/engine/receipt.dart';
+import 'package:packcheck/features/vision/data/local_ocr.dart';
+import 'package:packcheck/features/vision/data/local_receipt_reader.dart';
+
+import '../../support/mock_ocr.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final jpeg = Uint8List.fromList([0xff, 0xd8, 1, 2, 3]);
+  const cola = CatalogProduct(id: 7, name: 'Coca-Cola', variant: '0.5 L');
+  const fries = CatalogProduct(id: 5, name: 'Fries', variant: 'Medium');
+
+  test(
+    'only the JPEG crosses the channel and columns rejoin in print order',
+    () async {
+      mockOcr((bytes) async {
+        expect(bytes, jpeg);
+        return [
+          box('#1044', .1),
+          box('Fries Medium', .2),
+          box('Fanta Orange 0.5 L', .3),
+          box('Items: 3', .4),
+          box('1', .31, left: .7),
+          box('2', .19, left: .7),
+        ];
+      });
+      final read = await readLocalReceipt(jpeg: jpeg, catalog: [cola, fries]);
+      expect(read.orderNumber, '1044');
+      expect(read.wholeReceiptVisible, isTrue);
+      expect(read.lines.map((l) => l.match), [
+        ReceiptLineMatch.catalog,
+        ReceiptLineMatch.offCatalog,
+      ]);
+      expect(read.lines.map((l) => l.quantity), [2, 1]);
+      expect(read.lines.first.productId, 5);
+      expect(read.lines.last.productId, isNull);
+    },
+  );
+
+  test('tolerates noise outside the invoice but requires every item', () async {
+    final rows = [
+      box('***', .05, confidence: .3),
+      box('Заказ Nº 141', .15),
+      box('Customer', .22, confidence: .3),
+      box('Наименование', .3),
+      box('K-во Цена Сумма', .3, left: .5),
+      box('Fries Medium', .4),
+      box('1 порц х', .47),
+      box('0 0', .47, left: .6),
+      box('Количество блюд:', .55),
+      box('1', .55, left: .6),
+      box('***', .7, confidence: .3),
+    ];
+    mockOcr((_) async => rows);
+    Future<ReceiptRead> read() =>
+        readLocalReceipt(jpeg: jpeg, catalog: [fries]);
+    final result = await read();
+    expect(result.orderNumber, '141');
+    expect(result.lines.single.productId, fries.id);
+    expect(result.lines.single.quantity, 1);
+
+    for (final index in [1, 3, 5, 6, 9]) {
+      rows[index]['confidence'] = .3;
+      expect((await read()).problem, contains('blurry'));
+      rows[index]['confidence'] = .95;
+    }
+    rows.add(box('Burger', .36, left: 0));
+    expect((await read()).problem, contains('touches the edge'));
+  });
+
+  test('never skips a clipped or low-confidence receipt row', () async {
+    for (final uncertain in [
+      box('1 x Burger', .3, confidence: .2),
+      box('1 x Burger', .3, left: 0),
+    ]) {
+      mockOcr(
+        (_) async => [
+          box('#1044', .1),
+          box('2 x Fries Medium', .2),
+          uncertain,
+          box('Total 12.00', .4),
+        ],
+      );
+      final read = await readLocalReceipt(jpeg: jpeg, catalog: [fries]);
+      expect(read.wholeReceiptVisible, isFalse);
+      expect(
+        read.problem,
+        contains(uncertain['left'] == 0 ? 'edge' : 'blurry'),
+      );
+    }
+  });
+
+  test('empty receipts prompt the packer to reframe the photo', () async {
+    mockOcr((_) async => []);
+    final read = await readLocalReceipt(jpeg: jpeg, catalog: [fries]);
+    expect(read.wholeReceiptVisible, isFalse);
+    expect(read.problem, contains('No text found'));
+  });
+
+  test('platform failures are sanitized and never retried', () async {
+    var calls = 0;
+    mockOcr((_) async {
+      calls++;
+      throw PlatformException(code: 'recognition', message: 'private receipt');
+    });
+    await expectLater(
+      readLocalReceipt(jpeg: jpeg, catalog: [cola]),
+      throwsA(OcrFailure.unavailable),
+    );
+    expect(calls, 1);
+  });
+
+  testWidgets('local OCR times out on a stalled platform call', (tester) async {
+    final result = Completer<Object?>();
+    mockOcr((_) => result.future);
+    final check = expectLater(readTextRows(jpeg), throwsA(OcrFailure.timeout));
+    await tester.pump(const Duration(seconds: 15));
+    await check;
+    result.complete([]);
+  });
+
+  test(
+    'menu pages yield editable drafts with sizes and prices for review',
+    () async {
+      final pages = [
+        jpeg,
+        Uint8List.fromList([3]),
+      ];
+      final received = <Uint8List>[];
+      mockOcr((bytes) async {
+        received.add(bytes);
+        return received.length == 1
+            ? [
+                box('MENU', .1),
+                box('Coca-Cola 0.5 L', .2),
+                box('12 000 UZS', .2, left: .7),
+                box('Cheeseburger ... 5,50', .3),
+                box('Unreadable', .4, confidence: .4),
+              ]
+            : boxes(['Coca-Cola 0.5 L 13000', 'Apple pie', r'Fries $2.00']);
+      });
+      final products = <Product>[];
+      mergeMenu(products, await readLocalMenu(pages));
+      expect(received, pages);
+      expect(products.map((p) => (p.name, p.variant, p.price)), [
+        ('Coca-Cola', '0.5 L', 12000),
+        ('Cheeseburger', null, 5.5),
+        ('Apple pie', null, null),
+        ('Fries', null, 2),
+      ]);
+      expect(products.first.review, contains('Conflicting prices'));
+      expect(products.every((p) => p.review != null), isTrue);
+    },
+  );
+
+  test(
+    'an unreadable page fails the batch before it changes inventory',
+    () async {
+      mockOcr((bytes) async => bytes.isEmpty ? [] : boxes(['Burger 15']));
+      final products = [Product(name: 'Fries')];
+      await expectLater(() async {
+        mergeMenu(products, await readLocalMenu([jpeg, Uint8List(0)]));
+      }, throwsA(isA<FormatException>()));
+      expect(products.single.name, 'Fries');
+    },
+  );
+}

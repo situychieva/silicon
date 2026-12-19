@@ -3,7 +3,6 @@ import 'dart:typed_data';
 import 'package:image/image.dart' as img;
 
 import '../packing/domain/engine/order.dart';
-import '../vision/domain/vision_client.dart';
 
 class Product {
   Product({
@@ -40,6 +39,24 @@ class Product {
       category = r['category'] as String?,
       price = r['price'] as num?,
       photo = r['photo'] as String?;
+}
+
+class MenuDraft {
+  const MenuDraft({
+    required this.name,
+    this.variant,
+    this.price,
+    this.category,
+    this.needsReview = false,
+    this.note,
+  });
+
+  final String name;
+  final String? variant;
+  final num? price;
+  final String? category;
+  final bool needsReview;
+  final String? note;
 }
 
 void mergeMenu(List<Product> products, List<MenuDraft> drafts) {

@@ -9,13 +9,21 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../catalog/catalog.dart';
 import '../../catalog/legacy_samples.dart';
-import '../../vision/domain/vision_client.dart';
+import '../domain/engine/order.dart';
 import '../domain/engine/packing_engine.dart';
 
 final storeProvider = FutureProvider<PackingStore>((ref) async {
   final root = await getApplicationSupportDirectory();
   return PackingStore.open(databaseFactory, '${root.path}/packing.db', root);
 });
+
+/// Product and local thumbnail for the checklist.
+class CatalogReference {
+  const CatalogReference({required this.product, this.packagingJpeg});
+
+  final CatalogProduct product;
+  final Uint8List? packagingJpeg;
+}
 
 class SavedOrder {
   SavedOrder(Map<String, Object?> row)

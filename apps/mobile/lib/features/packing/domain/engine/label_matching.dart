@@ -1,8 +1,8 @@
 import 'observation.dart';
 import 'order.dart';
 
-/// Decides what a label read means for the order (README §6, off-catalog
-/// step 2): both views must show the same single item and support exactly
+/// Interprets a two-view label check for the automatic packing rules.
+/// Both views must show the same single item and support exactly
 /// one unfinished off-catalog line, including any printed size or flavor.
 ///
 /// [views] are the name and variant read from each frame (null = unclear).
@@ -82,4 +82,27 @@ final productSize = RegExp(
     words: _norm('$name $rest'),
     size: '${(value * factor).round()}$base',
   );
+}
+
+/// Match a whole row to a single known label, including size and flavor.
+/// This is display-only evidence, since other objects can be in view.
+String? matchVisibleLabel(
+  List<String> rows,
+  Iterable<CatalogProduct> catalog,
+  List<OrderLine> lines,
+) {
+  final seen = rows.map(productLabelKey).toSet();
+  final matches = [
+    for (final p in catalog)
+      if (seen.contains(productLabelKey(p.label))) p.label,
+    for (final line in lines)
+      if (line.isOffCatalog && seen.contains(productLabelKey(line.label)))
+        line.label,
+  ];
+  if (matches.length != 1) return null;
+  final label = matches.single;
+  final line = lines.where((l) => l.label == label).firstOrNull;
+  if (line == null) return 'Not ordered · $label';
+  if (line.complete) return 'Already packed · $label';
+  return 'Label matches $label';
 }

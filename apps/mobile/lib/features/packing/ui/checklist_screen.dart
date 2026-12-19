@@ -14,9 +14,11 @@ class ChecklistScreen extends StatelessWidget {
     required this.scale,
     this.preview,
     this.photos,
+    this.onPacked,
   });
   final Widget? preview;
   final Map<int, Widget>? photos;
+  final ValueChanged<int>? onPacked;
 
   final ChecklistView view;
   final double scale;
@@ -52,6 +54,7 @@ class ChecklistScreen extends StatelessWidget {
                       view: view,
                       scale: s,
                       photos: photos,
+                      onPacked: onPacked,
                     );
                     if (isPortrait(constraints.biggest)) {
                       return Column(
@@ -83,10 +86,16 @@ class ChecklistScreen extends StatelessWidget {
 }
 
 /// Unfinished lines in receipt order. When they don't all fit, the last row
-/// reads "+N more". There is no scrolling: the packer can't touch the phone.
+/// reads "+N more". Confirming items makes room for the next lines.
 class _RemainingPanel extends StatelessWidget {
-  const _RemainingPanel({required this.view, required this.scale, this.photos});
+  const _RemainingPanel({
+    required this.view,
+    required this.scale,
+    this.photos,
+    this.onPacked,
+  });
   final Map<int, Widget>? photos;
+  final ValueChanged<int>? onPacked;
 
   final ChecklistView view;
   final double scale;
@@ -145,6 +154,7 @@ class _RemainingPanel extends StatelessWidget {
                 key: ValueKey(shown[i].lineId),
                 line: shown[i],
                 photo: photos?[shown[i].lineId],
+                onPacked: onPacked,
                 height: rowHeight,
                 divider: i < shown.length - 1 || hidden > 0,
                 scale: s,
@@ -197,12 +207,14 @@ class _LineRow extends StatelessWidget {
     super.key,
     required this.line,
     this.photo,
+    this.onPacked,
     required this.height,
     required this.divider,
     required this.scale,
   });
 
   final Widget? photo;
+  final ValueChanged<int>? onPacked;
   final ChecklistLine line;
   final double height;
   final bool divider;
@@ -211,7 +223,7 @@ class _LineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = scale;
-    return Container(
+    final row = Container(
       height: height,
       decoration: divider
           ? const BoxDecoration(
@@ -247,8 +259,17 @@ class _LineRow extends StatelessWidget {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
+          if (onPacked != null) ...[
+            SizedBox(width: 10 * s),
+            Icon(Icons.add_task, color: PackColors.brand, size: 24 * s),
+          ],
         ],
       ),
+    );
+    if (onPacked == null) return row;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(onTap: () => onPacked!(line.lineId), child: row),
     );
   }
 }
@@ -261,11 +282,13 @@ class ChecklistOverlay extends StatelessWidget {
     super.key,
     required this.view,
     required this.scale,
+    this.onPacked,
     this.maxLines = 3,
   });
 
   final ChecklistView view;
   final double scale;
+  final ValueChanged<int>? onPacked;
   final int maxLines;
 
   @override
@@ -289,33 +312,47 @@ class ChecklistOverlay extends StatelessWidget {
             OrderHeader(progress: view.progress, tone: tone, scale: s),
             SizedBox(height: 6 * s),
             for (final line in shown)
-              Padding(
+              Material(
                 key: ValueKey(line.lineId),
-                padding: EdgeInsets.symmetric(vertical: 3 * s),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        line.product.displayName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 22 * s,
-                          fontWeight: FontWeight.w700,
-                          color: tone.foreground,
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap: onPacked == null ? null : () => onPacked!(line.lineId),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 3 * s),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            line.product.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 22 * s,
+                              fontWeight: FontWeight.w700,
+                              color: tone.foreground,
+                            ),
+                          ),
                         ),
-                      ),
+                        SizedBox(width: 12 * s),
+                        Text(
+                          '${line.packed}/${line.expected}',
+                          style: TextStyle(
+                            fontSize: 20 * s,
+                            color: tone.foreground.withValues(alpha: .7),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        if (onPacked != null) ...[
+                          SizedBox(width: 8 * s),
+                          Icon(
+                            Icons.add_task,
+                            color: PackColors.scanFrame,
+                            size: 20 * s,
+                          ),
+                        ],
+                      ],
                     ),
-                    SizedBox(width: 12 * s),
-                    Text(
-                      '${line.packed}/${line.expected}',
-                      style: TextStyle(
-                        fontSize: 20 * s,
-                        color: tone.foreground.withValues(alpha: .7),
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             if (hidden > 0)

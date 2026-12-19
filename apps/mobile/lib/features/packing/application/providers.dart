@@ -1,13 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
-import '../../vision/application/vision_providers.dart';
 import '../data/packing_store.dart';
 import '../domain/packing_view.dart';
 import 'session.dart';
@@ -24,12 +22,7 @@ final sessionProvider = ChangeNotifierProvider.autoDispose
         (_, next) => audio.announceItems = next.value ?? true,
         fireImmediately: true,
       );
-      final session = PackingSession(
-        store,
-        ref.watch(visionClientProvider),
-        audio.play,
-        replay: replay,
-      );
+      final session = PackingSession(store, audio.play, replay: replay);
       unawaited(
         session.load().catchError((Object _) {
           session.loadFailed();
@@ -75,7 +68,7 @@ class _Audio {
 
   void stop() => _speech.close();
 
-  void play(Cue cue, String words, DateTime? at) {
+  void play(Cue cue, String words) {
     try {
       if (cue == Cue.warning) {
         unawaited(HapticFeedback.heavyImpact());
@@ -88,20 +81,12 @@ class _Audio {
       /* The visual cue remains available. */
     }
     if (cue == Cue.added && !announceItems) return;
-    _speech.add(cue, words, at);
+    _speech.add(cue, words);
   }
 
   Future<Speaker> _open() async {
     final voice = FlutterTts();
-    voice.setStartHandler(() {
-      final capture = _speech.capture;
-      if (capture != null) {
-        debugPrint(
-          'Capture to speech: ${DateTime.now().difference(capture).inMilliseconds} ms',
-        );
-      }
-      _speech.started();
-    });
+    voice.setStartHandler(_speech.started);
     voice.setCompletionHandler(_speech.ended);
     voice.setCancelHandler(_speech.ended);
     voice.setErrorHandler((_) => _speech.ended());

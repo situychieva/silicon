@@ -47,7 +47,7 @@ void main() {
     expect(find.text('Start packing'), findsOneWidget);
     expect(
       find.text(
-        'Receipts are read on this device. Packing frames and menu scans go to OpenAI.',
+        'Receipts, menus and package labels are read on this device. Confirm each item as you pack.',
       ),
       findsOneWidget,
     );

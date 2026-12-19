@@ -1,5 +1,5 @@
-/// What the vision client reports for one sampled frame, in the shape of the
-/// README's "question per frame".
+/// Evidence for the automatic packing rules in scripted tests.
+/// Recognizing text alone cannot establish these observations.
 class FrameObservation {
   const FrameObservation({
     required this.seq,

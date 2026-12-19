@@ -1,6 +1,7 @@
 import '../../packing/domain/engine/label_matching.dart';
 import '../../packing/domain/engine/order.dart';
 import '../../packing/domain/engine/receipt.dart';
+import 'ocr_row.dart';
 
 final _order = RegExp(
   r'^(?:(?:order|buyurtma|заказ)\s*(?:n[oº°]\.?)?\s*:?\s*[#№-]?|[#№])\s*([a-z]*-?\d+[a-z0-9-]*)$',
@@ -31,17 +32,15 @@ ReceiptRead _incomplete(String problem) => ReceiptRead(
 String _quote(String text) =>
     '"${text.length > 32 ? '${text.substring(0, 31)}…' : text}"';
 
-typedef ReceiptRow = ({String text, String? problem});
-
 ReceiptRead parseReceipt(List<String> rows, List<CatalogProduct> catalog) =>
     parseReceiptRows(rows.map((text) => (text: text, problem: null)), catalog);
 
 ReceiptRead parseReceiptRows(
-  Iterable<ReceiptRow> rows,
+  Iterable<OcrRow> rows,
   List<CatalogProduct> catalog,
 ) {
   String? number;
-  final body = <ReceiptRow>[];
+  final body = <OcrRow>[];
   for (final row in rows) {
     final text = row.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (row.problem == null && _separator.hasMatch(text)) continue;
@@ -94,7 +93,7 @@ final _dishQuantity = RegExp(
 /// Each name has its own quantity row. The price columns can be absent for
 /// free items. Only the printed dish count can close this table.
 ReceiptRead _invoice(
-  Iterable<ReceiptRow> rows,
+  Iterable<OcrRow> rows,
   String number,
   List<CatalogProduct> catalog,
 ) {
@@ -161,7 +160,7 @@ ReceiptRead _invoice(
 /// Simple tickets start immediately after the order number. Require a footer
 /// so a photo ending halfway down the list cannot start a smaller order.
 ReceiptRead _ticket(
-  List<ReceiptRow> rows,
+  List<OcrRow> rows,
   String number,
   List<CatalogProduct> catalog,
 ) {
