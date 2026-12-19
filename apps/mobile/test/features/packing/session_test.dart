@@ -203,6 +203,37 @@ void main() {
       expect(session.view, isA<VerifiedView>());
     },
   );
+  test('a wrong flavor in the right size cannot verify the order', () async {
+    client.receipt = const ReceiptRead(
+      orderNumber: '1044',
+      lines: [smallFanta],
+    );
+    const grape = LabelView(name: 'Fanta', variant: 'Grape 500 ml');
+    client.label = const LabelRead(
+      first: grape,
+      second: grape,
+      sameSingleItem: true,
+    );
+    await session.scan(() async => jpeg);
+    await frames([unknown, unknown, empty, empty]);
+
+    expect(session.view, isA<ChecklistView>());
+    expect(session.lines.single.packed, 0);
+    expect(session.checks.single.kind, DiscrepancyKind.wrong);
+    expect(cues, [Cue.speech, Cue.warning]);
+    expect(await store.orders(active: false), isEmpty);
+
+    session.correct(session.checks.single.id); // Wrong bottle removed.
+    const orange = LabelView(name: 'Fanta Orange', variant: '500 ml');
+    client.label = const LabelRead(
+      first: orange,
+      second: orange,
+      sameSingleItem: true,
+    );
+    await frames([unknown, unknown, empty, empty]);
+    expect(session.view, isA<VerifiedView>());
+    expect(cues, [Cue.speech, Cue.warning, Cue.added, Cue.verified]);
+  });
   test(
     'obscured frames never establish disappearance, restart requests review',
     () async {
