@@ -14,19 +14,13 @@ sealed class PackingView {
 final class ScanView extends PackingView {
   /// Waiting for a receipt. [afterOrder] is true once an order has been
   /// verified in this session, and changes the copy to "Next order".
-  const ScanView.searching({this.afterOrder = false})
-    : reading = false,
-      receipt = null;
+  const ScanView.searching({this.afterOrder = false}) : reading = false;
 
   /// A receipt photo was taken and the vision client is reading it.
-  const ScanView.reading({this.receipt}) : reading = true, afterOrder = false;
+  const ScanView.reading() : reading = true, afterOrder = false;
 
   final bool reading;
   final bool afterOrder;
-
-  /// What the camera sees. Only the fake demo draws it, live mode shows the
-  /// camera preview instead.
-  final ReceiptPreview? receipt;
 }
 
 /// The active order's checklist next to the bag camera.
@@ -191,17 +185,4 @@ class ProductRef {
   final Uri? imageUrl;
 
   String get displayName => variant == null ? name : '$name $variant';
-}
-
-@immutable
-class ReceiptPreview {
-  const ReceiptPreview({
-    required this.merchantName,
-    required this.orderNumber,
-    required this.lines,
-  });
-
-  final String merchantName;
-  final String orderNumber;
-  final List<(String name, int quantity)> lines;
 }

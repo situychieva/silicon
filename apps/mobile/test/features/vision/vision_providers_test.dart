@@ -2,25 +2,21 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:packcheck/app/env.dart';
 import 'package:packcheck/features/vision/application/vision_providers.dart';
 import 'package:packcheck/features/vision/data/api_key_store.dart';
 import 'package:packcheck/features/vision/data/openai_vision_client.dart';
-import 'package:packcheck/features/vision/data/scripted_vision_client.dart';
 import 'package:packcheck/features/vision/domain/vision_client.dart';
+
+import '../../support/scripted_vision_client.dart';
 
 const _key = 'sk-test-0123456789abcdefghij';
 
-ProviderContainer container(
-  ApiMode mode, {
+ProviderContainer container({
   ApiKeyStore? store,
   String? savedKey,
   String builtInKey = '',
 }) => ProviderContainer(
   overrides: [
-    envProvider.overrideWithValue(
-      Env(apiMode: mode, apiBaseUrl: Uri.parse('http://localhost:8000')),
-    ),
     apiKeyStoreProvider.overrideWithValue(store ?? MemoryApiKeyStore()),
     savedApiKeyProvider.overrideWithValue(savedKey),
     builtInApiKeyProvider.overrideWithValue(builtInKey),
@@ -40,17 +36,14 @@ class _BrokenStore implements ApiKeyStore {
 }
 
 void main() {
-  test('fake mode uses the scripted client, live mode the direct one', () {
-    final fake = container(ApiMode.fake);
-    final live = container(ApiMode.live);
-    addTearDown(fake.dispose);
-    addTearDown(live.dispose);
-    expect(fake.read(visionClientProvider), isA<ScriptedVisionClient>());
-    expect(live.read(visionClientProvider), isA<OpenAiVisionClient>());
+  test('the app always uses the direct OpenAI client', () {
+    final c = container();
+    addTearDown(c.dispose);
+    expect(c.read(visionClientProvider), isA<OpenAiVisionClient>());
   });
 
   test('the key is validated, used by the client and can be cleared', () {
-    final c = container(ApiMode.live);
+    final c = container();
     addTearDown(c.dispose);
     final keys = c.read(apiKeyProvider.notifier);
 
@@ -76,7 +69,7 @@ void main() {
 
   test('an entered key is saved and comes back after relaunch', () async {
     final store = MemoryApiKeyStore();
-    final first = container(ApiMode.live, store: store);
+    final first = container(store: store);
     addTearDown(first.dispose);
     first.read(apiKeyProvider.notifier).set(_key);
     expect(first.read(apiKeyProvider).saved, isFalse);
@@ -85,7 +78,6 @@ void main() {
     expect(first.read(apiKeyProvider).saved, isTrue);
 
     final relaunched = container(
-      ApiMode.live,
       store: store,
       savedKey: await loadSavedApiKey(store),
     );
@@ -97,7 +89,7 @@ void main() {
 
   test('clear and a rejected key delete the saved copy', () async {
     final store = MemoryApiKeyStore(_key);
-    final c = container(ApiMode.live, store: store, savedKey: _key);
+    final c = container(store: store, savedKey: _key);
     addTearDown(c.dispose);
     final keys = c.read(apiKeyProvider.notifier);
 
@@ -115,7 +107,7 @@ void main() {
 
   test('set then clear in quick succession leaves nothing saved', () async {
     final store = MemoryApiKeyStore();
-    final c = container(ApiMode.live, store: store);
+    final c = container(store: store);
     addTearDown(c.dispose);
     c.read(apiKeyProvider.notifier)
       ..set(_key)
@@ -127,7 +119,7 @@ void main() {
 
   test('a failing store keeps the key usable for this session', () async {
     expect(await loadSavedApiKey(_BrokenStore()), isNull);
-    final c = container(ApiMode.live, store: _BrokenStore());
+    final c = container(store: _BrokenStore());
     addTearDown(c.dispose);
     expect(c.read(apiKeyProvider.notifier).set(_key), isTrue);
     await settle();
@@ -143,7 +135,6 @@ void main() {
   test('a built-in key is used at launch and wins over a saved one', () {
     const builtIn = 'sk-proj-builtin-0123456789abcdef';
     final c = container(
-      ApiMode.live,
       store: MemoryApiKeyStore(_key),
       savedKey: _key,
       builtInKey: builtIn,

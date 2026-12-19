@@ -1,0 +1,191 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:packcheck/features/packing/domain/packing_view.dart';
+import 'package:packcheck/features/packing/ui/checklist_screen.dart';
+import 'package:packcheck/features/packing/ui/live_screen.dart';
+import 'package:packcheck/features/packing/ui/packing_parts.dart';
+import 'package:packcheck/features/packing/ui/status_screen.dart';
+
+/// iPhone 15 in landscape: 852 × 393 pt.
+void _useLandscapePhone(
+  WidgetTester tester, {
+  Size size = const Size(852, 393),
+}) {
+  tester.view.devicePixelRatio = 3;
+  tester.view.physicalSize = size * 3;
+  addTearDown(tester.view.reset);
+}
+
+/// Renders one packing view the way the live screen lays it out.
+Future<void> _pumpView(WidgetTester tester, PackingView view) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      home: Scaffold(
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final scale = packScaleFor(constraints.biggest);
+            return switch (view) {
+              ChecklistView() => ChecklistScreen(view: view, scale: scale),
+              AlertView() => StatusScreen.alert(view, scale: scale),
+              _ => throw UnimplementedError('${view.runtimeType}'),
+            };
+          },
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+String _progressText(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('order-progress'))).data!;
+
+ChecklistLine _line(int id, String name, {int expected = 1, int packed = 0}) =>
+    ChecklistLine(
+      lineId: id,
+      product: ProductRef(name),
+      expected: expected,
+      packed: packed,
+    );
+
+void main() {
+  testWidgets('packing waits for a receipt', (tester) async {
+    _useLandscapePhone(tester);
+    await tester.pumpWidget(
+      const ProviderScope(child: MaterialApp(home: LiveScreen())),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Scan receipt'), findsOneWidget);
+    expect(find.byKey(const Key('scan-panel')), findsOneWidget);
+  });
+
+  group('receipt frame', () {
+    void expectRect(Rect actual, Rect expected) {
+      for (final (a, e) in [
+        (actual.left, expected.left),
+        (actual.top, expected.top),
+        (actual.width, expected.width),
+        (actual.height, expected.height),
+      ]) {
+        expect(a, closeTo(e, 1e-9));
+      }
+    }
+
+    test('matches the original 32% x 80% box when nothing is cropped', () {
+      final g = receiptGuide(const Size(400, 300), 4 / 3);
+      expectRect(g.inFrame, const Rect.fromLTWH(.34, .1, .32, .8));
+    });
+
+    test('stays inside the visible part of a cropped frame', () {
+      // 4:3 camera filling a landscape iPhone: top and bottom are cut off.
+      final g = receiptGuide(const Size(852, 393), 4 / 3);
+      expect(g.onScreen.height, closeTo(.8 * 393, 1e-9));
+      expect(g.onScreen.center.dx, closeTo(426, 1e-9));
+      final hidden = (639 - 393) / 2 / 639;
+      expect(g.inFrame.top, greaterThan(hidden));
+      expect(g.inFrame.bottom, lessThan(1 - hidden));
+      expect(g.inFrame.center.dx, closeTo(.5, 1e-9));
+      expect(g.inFrame.center.dy, closeTo(.5, 1e-9));
+    });
+  });
+
+  testWidgets('overflowing lines collapse into "+N more"', (tester) async {
+    _useLandscapePhone(tester);
+    await _pumpView(
+      tester,
+      ChecklistView(
+        orderNumber: '1050',
+        lines: [
+          _line(1, 'Cheeseburger', packed: 1),
+          _line(2, 'French fries'),
+          _line(3, 'Chicken nuggets'),
+          _line(4, 'Apple pie'),
+          _line(5, 'Coca-Cola'),
+          _line(6, 'Ketchup', expected: 2),
+        ],
+        caption: 'Cheeseburger added',
+      ),
+    );
+
+    // Hidden lines still count towards progress.
+    expect(_progressText(tester), '1/7 packed');
+    expect(find.text('French fries'), findsOneWidget);
+    expect(find.text('Ketchup'), findsNothing);
+    final more = tester.widget<Text>(find.byKey(const Key('more-lines')));
+    final hidden = int.parse(RegExp(r'\d+').firstMatch(more.data!)![0]!);
+    final shown = [
+      'French fries',
+      'Chicken nuggets',
+      'Apple pie',
+      'Coca-Cola',
+    ].where((name) => find.text(name).evaluate().isNotEmpty).length;
+    expect(shown + hidden, 5);
+  });
+
+  testWidgets('large orders use a continuous progress bar', (tester) async {
+    _useLandscapePhone(tester);
+    await _pumpView(
+      tester,
+      ChecklistView(
+        orderNumber: '1051',
+        lines: [_line(1, 'Water', expected: 20, packed: 5)],
+        caption: 'Water added',
+      ),
+    );
+
+    expect(_progressText(tester), '5/20 packed');
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+  });
+
+  testWidgets('long names fit on a small phone without overflow', (
+    tester,
+  ) async {
+    _useLandscapePhone(tester, size: const Size(667, 375));
+    const long = ProductRef(
+      'Double bacon cheeseburger with extra pickles',
+      variant: 'Large',
+      category: 'Burgers',
+    );
+    await _pumpView(
+      tester,
+      const AlertView.missing(
+        progress: OrderProgress(orderNumber: '123456', packed: 4, expected: 9),
+        product: long,
+      ),
+    );
+    expect(find.text('MISSING ITEM'), findsOneWidget);
+
+    await _pumpView(
+      tester,
+      const ChecklistView(
+        orderNumber: '123456',
+        lines: [ChecklistLine(lineId: 1, product: long, expected: 9)],
+        caption: 'Double bacon cheeseburger with extra pickles in hand',
+        inHand: long,
+      ),
+    );
+    expect(find.text('REMAINING'), findsOneWidget);
+  });
+
+  test('category labels read as singular nouns', () {
+    expect(categoryNoun('Drinks'), 'DRINK');
+    expect(categoryNoun('Sauces'), 'SAUCE');
+    expect(categoryNoun('Pizza'), 'PIZZA');
+    expect(categoryNoun('Glass'), 'GLASS');
+    expect(categoryNoun('Pastries'), 'PASTRY');
+    expect(categoryNoun('Sandwiches'), 'SANDWICH');
+    expect(categoryNoun(null), isNull);
+  });
+
+  test('category labels read as singular nouns', () {
+    expect(categoryNoun('Drinks'), 'DRINK');
+    expect(categoryNoun('Sauces'), 'SAUCE');
+    expect(categoryNoun('Pizza'), 'PIZZA');
+    expect(categoryNoun('Glass'), 'GLASS');
+    expect(categoryNoun('Pastries'), 'PASTRY');
+    expect(categoryNoun('Sandwiches'), 'SANDWICH');
+    expect(categoryNoun(null), isNull);
+  });
+}
