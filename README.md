@@ -26,22 +26,22 @@ This README is the team plan for the 24 hours, version 2. It is ordered by risk:
 
 ## 1. The demo we are building toward
 
-This script is the definition of done for P0. Anything it does not need waits.
+This flow is the definition of done for P0. The printed receipt can include products from the full catalog. Neither the catalog nor the order has a fixed item limit.
 
-**Order #1042** includes a cheeseburger, French fries and a Coca-Cola, one of each. A Sprite sits on the counter as the wrong item.
+**Example order #1042** includes a cheeseburger, French fries, chicken nuggets, apple pie and Coca-Cola, one of each. A Sprite from the same catalog sits on the counter as the wrong item.
 
 | Step | The packer | The app |
 |---|---|---|
-| 1 | Places the printed receipt beside the empty bag | Reads the receipt, shows the checklist and says "Order 1042. Three items. Start packing." |
+| 1 | Places the printed receipt beside the empty bag | Reads the receipt, shows the checklist and says "Order 1042. Five items. Start packing." |
 | 2 | Puts the cheeseburger in the bag | Ticks it, short beep |
 | 3 | Moves the Sprite toward the bag | Red screen, says "Sprite is not on this order" |
 | 4 | Puts the Sprite back, or takes it out of the bag | Clears the alert |
-| 5 | Puts the Coca-Cola in | Ticks it |
+| 5 | Packs the nuggets, apple pie and Coca-Cola one at a time | Ticks each item and reaches 4/5 |
 | 6 | Pauses as if finished | After a few seconds says "French fries still missing" |
-| 7 | Puts the fries in | Green "Order verified" |
+| 7 | Puts the fries in | Shows 5/5 and green "Order verified" |
 | 8 | Takes the bag and receipt away | Waits for the next receipt in the same session |
 
-One receipt read is followed by four item recognitions, or five if the Sprite was dropped in. A clean run goes from receipt to verification without touching the phone. The target is 9 clean runs in 10 rehearsals.
+For a different receipt, use a catalog product outside the order for the wrong-item alert and leave one ordered item until after the pause. A clean run goes from receipt to verification without touching the phone. The target is 9 clean runs in 10 rehearsals with the full demo catalog.
 
 The pitch has three parts:
 
@@ -56,20 +56,20 @@ The pitch has three parts:
 ### P0: must work live
 
 1. Placing a receipt starts one order hands-free. The worn iPhone then streams packing frames to the backend (mobile plan items 1, 2, 8, 9).
-2. The four demo products are recognized in the packer's hands: cheeseburger, fries, Coca-Cola, Sprite.
+2. The app recognizes any demo catalog product in the packer's hands, even when it isn't on the order.
 3. The checklist updates on its own from server state (item 10).
 4. Wrong, extra and missing items raise a spoken, full-screen alert (item 11).
 5. An unreadable or unmatched receipt prompts a rescan or manual catalog entry. A partial read never starts packing.
 6. The order verifies itself when complete. Finish and manual confirmation are the escape hatch when a recognition is missed (item 12).
 7. A recorded backup video of the full script.
 
-For P0 the catalog is four products with packaging photos, loaded from a seed file. Menu import is not needed to reach the P0 demo.
+For P0, load products and their packaging photos from a seed file. Adding a product to the seed makes it available for receipt matching, manual entry and recognition without code changes. Menu import can wait until P1.
 
 ### P1: in this order, after the P0 script runs clean
 
 1. Menu import from screenshots and photos, review, save (items 3 to 6).
 2. Packaging photos taken in the app (item 7).
-3. Six to ten products, and two or more of the same item in one order.
+3. Recognize two or more units of the same product in one order.
 4. Product photos cropped out of the menu images.
 5. End-of-pack check of the whole clip ([section 12](#12-fallbacks)).
 6. Order history (item 14).
@@ -130,7 +130,7 @@ Logistics had no owner in version 1. Name one person now. The packaging is neede
 | Position | Phone 10–15 cm out from the chest, rear camera tilted 35–45° down. Adjust from real footage. |
 | Feedback | Voice first, full-screen colour second, vibration only if it can be felt on the mount |
 | Bag | Rigid paper bag with an open top, short enough that the camera sees the opening |
-| Products | Real packaging: a wrapped cheeseburger, a fries carton, Coca-Cola and Sprite bottles |
+| Products | Real packaging for every item in the chosen order and the wrong item. For the example, bring a wrapped cheeseburger, fries carton, nuggets box, apple pie sleeve and bottles of Coca-Cola and Sprite. |
 | Network | Phone and backend laptop on the same network. Test the venue Wi-Fi early and keep a phone hotspot ready. |
 | Judges' view | AirPlay to a Mac. Fallback: a USB cable and QuickTime Player, New Movie Recording, with the iPhone as the camera. |
 
@@ -216,7 +216,7 @@ Counting and precise spatial judgment are [documented weak spots](https://develo
 
 Token figures use the patch rule documented for the GPT-6 family. Its sizing table does not list Terra by name, so read `usage` on the first response to confirm.
 
-At these settings a request is roughly 1,500 to 3,000 input tokens, so about 200 to 350 thousand tokens a minute. That is well under a dollar a minute. Cached tokens still count toward the tokens-per-minute limit, so check the key's limit in the first hour.
+Each product adds a reference photo to every request. Measure input tokens per request with the full demo catalog and multiply by 120 at two requests per second to estimate tokens per minute. Cached tokens still count toward the tokens-per-minute limit, so check the key's limit in the first hour.
 
 ### Compare once, early
 
@@ -281,13 +281,13 @@ Cropping product photos out of the menu images is P1. Until it lands, `menu_imag
 
 ```text
 ┌────────────────────────────────────────────────────┐
-│ ORDER #1042        ██████░░░░░░          1/3 ITEMS │
+│ ORDER #1042        ██░░░░░░░░░░          1/5 ITEMS │
 ├─────────────────────────┬──────────────────────────┤
 │                         │ REMAINING                │
 │                         │                          │
-│     LIVE CAMERA         │ 🥤 Coca-Cola        0/1  │
-│                         │ 🍟 French fries     0/1  │
-│                         │                          │
+│     LIVE CAMERA         │ 🍟 French fries     0/1  │
+│                         │    Chicken nuggets  0/1  │
+│                         │    +2 more               │
 ├─────────────────────────┴──────────────────────────┤
 │ ✅ Cheeseburger added                              │
 └────────────────────────────────────────────────────┘
@@ -315,7 +315,7 @@ Cropping product photos out of the menu images is P1. Until it lands, `menu_imag
 │                                                    │
 │                ORDER VERIFIED                      │
 │                                                    │
-│                   3/3 ITEMS                        │
+│                   5/5 ITEMS                        │
 │                                                    │
 │               READY FOR DELIVERY                   │
 │                                                    │
@@ -330,7 +330,7 @@ Cropping product photos out of the menu images is P1. Until it lands, `menu_imag
 |---|---|---|
 | Waiting for an order | Place receipt beside bag | — |
 | Reading receipt | Reading receipt… | — |
-| New order | Order number and checklist | "Order 1042. Three items. Start packing." |
+| New order | Order number and checklist | "Order 1042. Five items. Start packing." |
 | Incomplete or ambiguous receipt | Reposition receipt, with manual entry available | Spoken request to reposition |
 | Previously packed receipt | Waiting for next receipt | — |
 | Correct item | Green tick | Short beep |
@@ -426,7 +426,7 @@ Use photos in `fixtures/receipts/` and rehearse on the mount. Print a different 
 
 | Scenario | Expected result |
 |---|---|
-| Place receipt #1042 beside the bag | One announcement, the correct three lines at 0/3 and live packing frames without a tap |
+| Place receipt #1042 beside the bag | One announcement, all five lines in the order at 0/5 and live packing frames without a tap |
 | Obscure the order number, crop a line or use an ambiguous variant | No order or packing frames. Repositioning triggers a fresh read. Manual fallback starts the complete order if needed. |
 | Repeat the upload or reconnect during packing | Same order and counts, no second announcement |
 | Leave #1042 in view after verification, then present it again | No second order |
@@ -438,7 +438,7 @@ Recorded in the first two hours and extended every time a live run fails. Each c
 
 | # | Clip | Expected |
 |---|---|---|
-| 1 | Correct order, three items | Three adds, verified |
+| 1 | Correct order, five distinct products | Five adds, verified only after the fifth |
 | 2 | Wrong drink moved to the bag, then withdrawn | Alert, then cleared. Nothing packed. |
 | 3 | Wrong drink dropped in, then taken out | Alert, add, remove, cleared |
 | 4 | Fries forgotten, packer pauses | Missing reminder for fries |
@@ -528,7 +528,7 @@ Say these plainly, because the judges will ask:
 Version 1 was `PackCheck-Hackathon-Plan.md`. This README replaces it.
 
 - **Order of work.** Packing recognition comes first and menu import after it. Version 1 spent the first six hours on import and reached a live wrong-item alert at hour 15.
-- **Demo.** A three-line order with four or five recognitions instead of eight. Removal and bag-closing detection are no longer needed for it.
+- **Demo.** The presenter chooses the order from the full catalog. The script works with different order sizes and still demonstrates a wrong item and a missing item.
 - **Recognition.** One question per frame with counting in code, instead of the model counting events across 16-frame windows.
 - **Order source.** A full-resolution receipt photo starts the order in P0. Manual entry is the fallback.
 - **Packaging photos.** Required for unbranded items instead of optional.
@@ -539,6 +539,6 @@ Version 1 was `PackCheck-Hackathon-Plan.md`. This README replaces it.
 
 What this asks of each owner:
 
-- **Mobile.** Build items 8 to 12 before items 3 to 7. Rehearse the fake receipt read, three-line order and return to scanning.
+- **Mobile.** Build items 8 to 12 before items 3 to 7. Rehearse the fake receipt read, packing and return to scanning with different order sizes.
 - **Backend and AI.** Test full-resolution receipts alongside the clip set. Validate each line and prevent duplicate starts before publishing the order. Menu import waits until the demo script passes.
 - **Contracts.** Apply the list in [section 10](#10-architecture-and-contracts) once both sides agree.

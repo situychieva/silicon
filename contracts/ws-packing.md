@@ -45,6 +45,8 @@ Sent right after connecting, after every change, and in reply to `/correct`. Thi
     "items": [
       {"product_id": 3, "name": "Cheeseburger", "thumbnail_url": "/media/products/3/thumb.jpg", "expected": 1, "packed": 0},
       {"product_id": 5, "name": "French fries", "thumbnail_url": "/media/products/5/thumb.jpg", "expected": 1, "packed": 0},
+      {"product_id": 11, "name": "Chicken nuggets", "thumbnail_url": "/media/products/11/thumb.jpg", "expected": 1, "packed": 0},
+      {"product_id": 13, "name": "Apple pie", "thumbnail_url": "/media/products/13/thumb.jpg", "expected": 1, "packed": 0},
       {"product_id": 7, "name": "Coca-Cola", "thumbnail_url": "/media/products/7/thumb.jpg", "expected": 1, "packed": 0}
     ],
     "discrepancies": []

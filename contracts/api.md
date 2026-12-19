@@ -178,6 +178,8 @@ A **session** is one packer's shift and spans many orders. Live traffic goes ove
   "items": [
     {"product_id": 3, "quantity": 1},
     {"product_id": 5, "quantity": 1},
+    {"product_id": 11, "quantity": 1},
+    {"product_id": 13, "quantity": 1},
     {"product_id": 7, "quantity": 1}
   ]
 }
