@@ -3,31 +3,25 @@ import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 
+import '../domain/ocr_row.dart';
+
 const _channel = MethodChannel('packcheck/text_ocr');
 
 enum OcrFailure implements Exception { timeout, unavailable }
 
 /// Menus and label hints can use the readable rows of a partial scan.
-Future<List<String>> readTextRows(Uint8List jpeg) async =>
-    (await recognizeText(jpeg)).rows;
-
-class OcrText {
-  OcrText._(this._boxes);
-  final List<_TextBox> _boxes;
-
-  List<String> get rows => _rows(_boxes);
-
-  /// A receipt must be complete so no ordered item is silently skipped.
-  String? get problem => _problem(_boxes);
-}
+Future<List<String>> readTextRows(Uint8List jpeg) async => [
+  for (final row in await recognizeText(jpeg))
+    if (row.problem == null) row.text,
+];
 
 /// Only the JPEG crosses the platform channel. The catalog stays in Dart.
-Future<OcrText> recognizeText(Uint8List jpeg) async {
+Future<List<OcrRow>> recognizeText(Uint8List jpeg) async {
   try {
     final result = await _channel
         .invokeListMethod<Map<Object?, Object?>>('recognize', jpeg)
         .timeout(const Duration(seconds: 15));
-    return OcrText._(result!.map(_TextBox.new).toList());
+    return _rows(result!.map(_TextBox.new).toList());
   } on TimeoutException {
     throw OcrFailure.timeout;
   } catch (_) {
@@ -58,17 +52,10 @@ class _TextBox {
       0 < top &&
       top < bottom &&
       bottom < 1;
-
-  // An uncertain fragment must invalidate the scan, never disappear from it.
-  bool get readable => clear && inside;
 }
 
 /// Why the recognized text can't be trusted, or null if every piece is clear.
 String? _problem(List<_TextBox> boxes) {
-  if (boxes.isEmpty) {
-    return 'No text found. Put the receipt inside the frame, in good light '
-        'and in focus';
-  }
   String quote(_TextBox box) => box.text.isEmpty
       ? ''
       : ' "${box.text.length > 24 ? '${box.text.substring(0, 23)}…' : box.text}"';
@@ -86,8 +73,9 @@ String? _problem(List<_TextBox> boxes) {
 }
 
 /// OCR can report the quantity column separately, even after all the names.
-/// Join fragments with overlapping baselines before parsing item lines.
-List<String> _rows(List<_TextBox> boxes) {
+/// Keep each problem with its row so unrelated noise doesn't hide an
+/// otherwise readable invoice or obscure the reason an item was rejected.
+List<OcrRow> _rows(List<_TextBox> boxes) {
   boxes.sort((a, b) => a.center.compareTo(b.center));
   final rows = <List<_TextBox>>[];
   for (final box in boxes) {
@@ -100,9 +88,11 @@ List<String> _rows(List<_TextBox> boxes) {
   }
   return [
     for (final row in rows)
-      if (row.every((box) => box.readable))
-        (row..sort((a, b) => a.left.compareTo(b.left)))
+      (
+        text: (row..sort((a, b) => a.left.compareTo(b.left)))
             .map((box) => box.text)
             .join(' '),
+        problem: _problem(row),
+      ),
   ];
 }

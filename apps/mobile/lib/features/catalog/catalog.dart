@@ -83,10 +83,16 @@ void mergeMenu(List<Product> products, List<MenuDraft> drafts) {
   }
 }
 
-Uint8List resizeJpeg(Uint8List bytes, int longest) {
+Uint8List resizeJpeg(Uint8List bytes, int longest) =>
+    encodeResizedJpeg(decodeUpright(bytes), longest);
+
+img.Image decodeUpright(Uint8List bytes) {
   final decoded = img.decodeImage(bytes);
   if (decoded == null) throw const FormatException('Unsupported image');
-  final upright = img.bakeOrientation(decoded);
+  return img.bakeOrientation(decoded);
+}
+
+Uint8List encodeResizedJpeg(img.Image upright, int longest) {
   final wide = upright.width >= upright.height;
   final resized = (wide ? upright.width : upright.height) <= longest
       ? upright
