@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -15,7 +16,6 @@ import '../../vision/application/vision_providers.dart';
 import '../application/providers.dart';
 import '../application/session.dart';
 import '../data/capture.dart';
-import '../data/demo_packing_script.dart';
 import '../data/packing_store.dart';
 import '../domain/engine/order.dart';
 import '../domain/packing_view.dart';
@@ -126,7 +126,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       final state = _gate.sample(cameraBuffer(image));
       if (state == PaperState.absent) s.removed();
       if (state == PaperState.steady && s.canScan) {
-        unawaited(s.scan(_camera.still));
+        unawaited(s.scan(_receiptPhoto));
       }
       return;
     }
@@ -200,6 +200,13 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
 
   static Uint8List _resize(Uint8List bytes) => resizeJpeg(bytes, 960);
 
+  /// Bound the JPEG size before passing the still to native OCR.
+  Future<Uint8List> _receiptPhoto() async =>
+      compute(_shrinkReceipt, await _camera.still());
+
+  static Uint8List _shrinkReceipt(Uint8List bytes) =>
+      resizeJpeg(bytes, kReceiptLongestSide);
+
   @override
   Widget build(BuildContext context) {
     final s = _session = ref.watch(sessionProvider(widget.replay));
@@ -210,80 +217,86 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         : ref.watch(packingViewProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
     final error = failed ? 'Local storage unavailable' : s?.storageError;
-    final scanning = !widget.replay && view is ScanView;
+    final localScan = !widget.replay && view is ScanView;
     final status =
         error ??
         switch (view) {
-          ScanView() when scanning =>
-            s?.problem ?? 'Receipt scanner  •  On device',
-          _ when !hasKey =>
-            'Manual checks  •  Add a Vision key for automatic checks',
+          ScanView() when !widget.replay => s?.problem ?? 'On-device OCR',
+          _ when !hasKey => 'Manual checks  •  No OpenAI key',
           _ when s?.problem != null => s!.problem!,
           _ when widget.replay => 'REPLAY  •  Select frames in order',
           _ when s?.lagMs == null => 'Live  •  OpenAI',
           _ => 'Live  •  OpenAI  •  ${s!.lagMs} ms',
         };
+    final close = IconButton(
+      tooltip: 'Home',
+      color: Colors.white,
+      onPressed: () {
+        s?.pause('Packing closed');
+        context.go(Routes.home);
+      },
+      icon: const Icon(Icons.close),
+    );
+    final actions = <Widget>[
+      if (s != null && s.ready && error == null) ...[
+        if (s.problem != null && (localScan || hasKey))
+          TextButton(
+            onPressed: s.resume,
+            child: const Text(
+              'Retry',
+              style: TextStyle(color: PackColors.scanFrame),
+            ),
+          ),
+        if (widget.replay && s.active && hasKey && s.running)
+          TextButton(
+            onPressed: _playing ? null : () => _replay(s),
+            child: Text(
+              _playing ? 'Playing…' : 'Select photos',
+              style: const TextStyle(color: PackColors.scanFrame),
+            ),
+          ),
+        if (view is ScanView && !s.reading)
+          TextButton(
+            onPressed: () => _manual(s),
+            child: const Text(
+              'Manual order',
+              style: TextStyle(color: PackColors.scanFrame),
+            ),
+          ),
+        if (view is ChecklistView)
+          TextButton(
+            onPressed: s.finish,
+            child: const Text(
+              'Finish',
+              style: TextStyle(color: PackColors.scanFrame),
+            ),
+          ),
+      ],
+    ];
+    final scanning =
+        error == null && view is! VerifiedView && view is! ChecklistView;
+    if (scanning) return _scanScreen(s, close, status, actions);
+    final topBar = Row(
+      children: [
+        close,
+        Expanded(
+          child: Text(
+            status,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
+        ...actions,
+      ],
+    );
     return Scaffold(
       backgroundColor: PackColors.navy,
       resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: Column(
           children: [
-            Row(
-              children: [
-                IconButton(
-                  tooltip: 'Home',
-                  color: Colors.white,
-                  onPressed: () {
-                    s?.pause('Packing closed');
-                    context.go(Routes.home);
-                  },
-                  icon: const Icon(Icons.close),
-                ),
-                Expanded(
-                  child: Text(
-                    status,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                ),
-                if (s != null && s.ready && error == null) ...[
-                  if (s.problem != null && (scanning || hasKey))
-                    TextButton(
-                      onPressed: s.resume,
-                      child: const Text(
-                        'Retry',
-                        style: TextStyle(color: PackColors.scanFrame),
-                      ),
-                    ),
-                  if (widget.replay && s.active && hasKey && s.running)
-                    TextButton(
-                      onPressed: _playing ? null : () => _replay(s),
-                      child: Text(
-                        _playing ? 'Playing…' : 'Select photos',
-                        style: const TextStyle(color: PackColors.scanFrame),
-                      ),
-                    ),
-                  if (view is ScanView && !s.reading)
-                    TextButton(
-                      onPressed: () => _manual(s),
-                      child: const Text(
-                        'Manual order',
-                        style: TextStyle(color: PackColors.scanFrame),
-                      ),
-                    ),
-                  if (view is ChecklistView)
-                    TextButton(
-                      onPressed: s.finish,
-                      child: const Text(
-                        'Finish',
-                        style: TextStyle(color: PackColors.scanFrame),
-                      ),
-                    ),
-                ],
-              ],
-            ),
+            topBar,
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) {
@@ -355,60 +368,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                       ),
                     );
                   }
-                  return Row(
-                    children: [
-                      Expanded(flex: 5, child: _preview(guide: true)),
-                      Expanded(
-                        flex: 4,
-                        child: Padding(
-                          padding: const EdgeInsets.all(18),
-                          child: SingleChildScrollView(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  widget.replay
-                                      ? 'Replay order'
-                                      : s?.reading == true
-                                      ? 'Reading receipt…'
-                                      : 'Scan receipt',
-                                  style: const TextStyle(
-                                    color: PackColors.scanFrame,
-                                    fontSize: 28,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                                ),
-                                const SizedBox(height: 10),
-                                Text(
-                                  widget.replay
-                                      ? 'Enter the order manually, then select recorded frames. Replay does not change saved orders.'
-                                      : s?.scanError != null
-                                      ? '${s!.scanError}. Remove the receipt and try again.'
-                                      : s?.waitForRemoval == true
-                                      ? 'Remove the previous receipt'
-                                      : s?.reading == true
-                                      ? 'Hold still'
-                                      : 'Center the order number, items and total inside the guide.',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 18,
-                                  ),
-                                ),
-                                if (scanning && s != null && s.canScan)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 16),
-                                    child: FilledButton(
-                                      onPressed: () => s.scan(_camera.still),
-                                      child: const Text('Capture now'),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
+                  return const SizedBox.shrink();
                 },
               ),
             ),
@@ -418,7 +378,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _preview({bool guide = false}) {
+  Widget _preview() {
     if (widget.replay && _replayImage != null) {
       return Image.memory(_replayImage!, gaplessPlayback: true);
     }
@@ -428,41 +388,373 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         child: ValueListenableBuilder(
           valueListenable: _camera.camera,
           builder: (context, c, _) {
-            if (c == null) {
-              return const Icon(
-                Icons.videocam_off_outlined,
-                color: Colors.white54,
-                size: 40,
-              );
-            }
+            if (c == null) return const _NoCamera();
             return AspectRatio(
               aspectRatio: c.value.aspectRatio,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  CameraPreview(c),
-                  if (guide)
-                    FractionallySizedBox(
-                      widthFactor: .32,
-                      heightFactor: .8,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          border: Border.all(
-                            color: PackColors.scanFrame,
-                            width: 2,
-                          ),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+              child: CameraPreview(c),
             );
           },
         ),
       ),
     );
   }
+
+  /// Receipt scanning, laid out like a document scanner: the camera fills
+  /// the screen, everything outside the receipt frame is dimmed, the frame's
+  /// corners show progress, and the capture button sits on the right.
+  Widget _scanScreen(
+    PackingSession? s,
+    Widget close,
+    String status,
+    List<Widget> actions,
+  ) {
+    final reading = s?.reading == true;
+    final failed = s?.scanError != null;
+    final canCapture = !widget.replay && s != null && s.canScan;
+    final (title, hint) = widget.replay
+        ? (
+            'Replay order',
+            'Enter the order manually, then select recorded frames. Replay does not change saved orders.',
+          )
+        : reading
+        ? ('Reading receipt…', 'Hold still for a moment')
+        : failed
+        ? (
+            "Couldn't use this receipt",
+            '${s!.scanError}. Take it away and try again.',
+          )
+        : s?.waitForRemoval == true
+        ? ('Next receipt', 'Take the previous receipt away')
+        : (
+            'Scan receipt',
+            'Frame the order number, items and total. Hold steady for automatic capture.',
+          );
+    final frameColor = failed
+        ? PackColors.wrong
+        : reading
+        ? PackColors.scanFrame
+        : Colors.white;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      resizeToAvoidBottomInset: false,
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final screen = box.biggest;
+          return ValueListenableBuilder(
+            valueListenable: _camera.camera,
+            builder: (context, c, _) {
+              final aspect = c?.value.aspectRatio ?? 4 / 3;
+              final guide = receiptGuide(screen, aspect);
+              _gate.region = guide.inFrame;
+              final rect = guide.onScreen;
+              final pad = MediaQuery.paddingOf(context);
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (widget.replay && _replayImage != null)
+                    Image.memory(_replayImage!, gaplessPlayback: true)
+                  else if (c == null)
+                    const _NoCamera()
+                  else
+                    ClipRect(
+                      child: FittedBox(
+                        fit: BoxFit.cover,
+                        child: SizedBox(
+                          width: 100 * aspect,
+                          height: 100,
+                          child: CameraPreview(c),
+                        ),
+                      ),
+                    ),
+                  if (!widget.replay)
+                    CustomPaint(
+                      key: const Key('receipt-guide'),
+                      painter: _ScanMask(hole: rect, color: frameColor),
+                    ),
+                  if (reading)
+                    Positioned.fromRect(
+                      rect: rect,
+                      child: const Center(
+                        child: _Badge(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                  color: PackColors.scanFrame,
+                                ),
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                'Reading…',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  // Left of the frame: close, status and what to do now.
+                  Positioned(
+                    left: pad.left + 8,
+                    top: pad.top + 8,
+                    bottom: pad.bottom + 16,
+                    width: math.max(150, rect.left - pad.left - 24),
+                    child: Column(
+                      key: const Key('scan-panel'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            _Badge(padding: EdgeInsets.zero, child: close),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: _Badge(
+                                child: Text(
+                                  status,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                style: TextStyle(
+                                  color: failed
+                                      ? const Color(0xFFFF8A80)
+                                      : PackColors.scanFrame,
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                hint,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  height: 1.3,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  // Right of the frame: order actions on top, capture in
+                  // the middle.
+                  Positioned(
+                    left: rect.right + 16,
+                    right: pad.right + 8,
+                    top: pad.top + 8,
+                    bottom: pad.bottom + 8,
+                    child: Stack(
+                      children: [
+                        Align(
+                          alignment: Alignment.topRight,
+                          child: Wrap(
+                            alignment: WrapAlignment.end,
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: [
+                              for (final a in actions)
+                                _Badge(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  child: a,
+                                ),
+                            ],
+                          ),
+                        ),
+                        if (canCapture)
+                          Center(
+                            child: _Shutter(
+                              onPressed: () => s.scan(_receiptPhoto),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Where to draw the receipt frame on a [screen] showing a camera frame of
+/// [aspect] (width / height) scaled to cover it, and the same box as
+/// fractions of the frame, for [ReceiptGate]. The frame is centered, 80% of
+/// the screen height, and keeps the receipt shape of the original
+/// 32% × 80% box.
+@visibleForTesting
+({Rect onScreen, Rect inFrame}) receiptGuide(Size screen, double aspect) {
+  final frameH = math.max(screen.height, screen.width / aspect);
+  final frameW = frameH * aspect;
+  final h = .8 * math.min(screen.height, frameH);
+  final w = math.min(.4 * aspect * h, .9 * screen.width);
+  final onScreen = Rect.fromCenter(
+    center: screen.center(Offset.zero),
+    width: w,
+    height: h,
+  );
+  final left = (frameW - screen.width) / 2, top = (frameH - screen.height) / 2;
+  return (
+    onScreen: onScreen,
+    inFrame: Rect.fromLTWH(
+      (onScreen.left + left) / frameW,
+      (onScreen.top + top) / frameH,
+      w / frameW,
+      h / frameH,
+    ),
+  );
+}
+
+/// Dims everything but the receipt frame and draws its corners.
+class _ScanMask extends CustomPainter {
+  const _ScanMask({required this.hole, required this.color});
+  final Rect hole;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final frame = RRect.fromRectAndRadius(hole, const Radius.circular(14));
+    canvas.drawPath(
+      Path.combine(
+        PathOperation.difference,
+        Path()..addRect(Offset.zero & size),
+        Path()..addRRect(frame),
+      ),
+      Paint()..color = const Color(0x8C000000),
+    );
+    canvas.drawRRect(
+      frame,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1
+        ..color = color.withValues(alpha: .5),
+    );
+    final corner = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..color = color;
+    const arm = 28.0, r = 14.0;
+    final l = hole.left, t = hole.top, rt = hole.right, b = hole.bottom;
+    for (final path in [
+      Path()
+        ..moveTo(l, t + arm)
+        ..lineTo(l, t + r)
+        ..arcToPoint(Offset(l + r, t), radius: const Radius.circular(r))
+        ..lineTo(l + arm, t),
+      Path()
+        ..moveTo(rt - arm, t)
+        ..lineTo(rt - r, t)
+        ..arcToPoint(Offset(rt, t + r), radius: const Radius.circular(r))
+        ..lineTo(rt, t + arm),
+      Path()
+        ..moveTo(rt, b - arm)
+        ..lineTo(rt, b - r)
+        ..arcToPoint(Offset(rt - r, b), radius: const Radius.circular(r))
+        ..lineTo(rt - arm, b),
+      Path()
+        ..moveTo(l + arm, b)
+        ..lineTo(l + r, b)
+        ..arcToPoint(Offset(l, b - r), radius: const Radius.circular(r))
+        ..lineTo(l, b - arm),
+    ]) {
+      canvas.drawPath(path, corner);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ScanMask old) => old.hole != hole || old.color != color;
+}
+
+/// Dark rounded pill that keeps controls readable over the camera.
+class _Badge extends StatelessWidget {
+  const _Badge({
+    required this.child,
+    this.padding = const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+  });
+  final Widget child;
+  final EdgeInsets padding;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: const Color(0x99000000),
+      borderRadius: BorderRadius.circular(24),
+    ),
+    child: Padding(padding: padding, child: child),
+  );
+}
+
+/// Round capture button to the right of the camera, like a camera app.
+class _Shutter extends StatelessWidget {
+  const _Shutter({required this.onPressed});
+  final VoidCallback onPressed;
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Semantics(
+        button: true,
+        label: 'Capture now',
+        child: InkResponse(
+          key: const Key('capture-now'),
+          onTap: onPressed,
+          radius: 40,
+          child: Container(
+            width: 72,
+            height: 72,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white, width: 4),
+            ),
+            padding: const EdgeInsets.all(5),
+            child: const DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: PackColors.scanFrame,
+              ),
+            ),
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      const Text(
+        'Capture',
+        style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
+      ),
+    ],
+  );
+}
+
+class _NoCamera extends StatelessWidget {
+  const _NoCamera();
+  @override
+  Widget build(BuildContext context) => const Center(
+    child: Icon(Icons.videocam_off_outlined, color: Colors.white54, size: 40),
+  );
 }
 
 class _Check extends StatelessWidget {

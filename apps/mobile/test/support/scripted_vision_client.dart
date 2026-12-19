@@ -1,11 +1,11 @@
 import 'dart:collection';
 import 'dart:typed_data';
 
-import '../../packing/domain/engine/order.dart';
-import '../../packing/domain/engine/receipt.dart';
-import '../domain/vision_client.dart';
+import 'package:packcheck/features/packing/domain/engine/order.dart';
+import 'package:packcheck/features/packing/domain/engine/receipt.dart';
+import 'package:packcheck/features/vision/domain/vision_client.dart';
 
-/// Offline [VisionClient] for `API_MODE=fake` and tests. Returns queued
+/// Offline [VisionClient] for tests. Returns queued
 /// answers in order; an empty frame queue answers "empty hands".
 ///
 /// Queue a [VisionFailure] instead of a value to script a failed request.

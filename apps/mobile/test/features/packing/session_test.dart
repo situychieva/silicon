@@ -5,14 +5,16 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:packcheck/features/catalog/catalog.dart';
-import 'package:packcheck/features/local_matching/data/preprocessing.dart';
+import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/application/session.dart';
 import 'package:packcheck/features/packing/data/capture.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:packcheck/features/packing/domain/engine/order.dart';
 import 'package:packcheck/features/packing/domain/engine/receipt.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
-import 'package:packcheck/features/vision/data/scripted_vision_client.dart';
+
+import '../../support/scripted_vision_client.dart';
+
 import 'package:packcheck/features/vision/domain/vision_client.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

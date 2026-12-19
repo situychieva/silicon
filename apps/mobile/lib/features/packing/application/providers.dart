@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 
 import '../../vision/application/vision_providers.dart';
 import '../data/packing_store.dart';
+import '../domain/packing_view.dart';
 import 'session.dart';
 
 final sessionProvider = ChangeNotifierProvider.autoDispose
@@ -28,6 +30,12 @@ final sessionProvider = ChangeNotifierProvider.autoDispose
       );
       return session;
     });
+
+/// What the packing screen shows right now.
+final packingViewProvider = Provider.autoDispose<PackingView>(
+  (ref) =>
+      ref.watch(sessionProvider(false))?.view ?? const ScanView.searching(),
+);
 
 class _Audio {
   FlutterTts? _voice;

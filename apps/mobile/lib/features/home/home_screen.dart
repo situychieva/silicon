@@ -1,18 +1,15 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/brand_logo.dart';
-import '../../app/env.dart';
 import '../../app/router.dart';
 import '../../app/theme.dart';
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final env = ref.watch(envProvider);
+  Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Scaffold(
       body: SafeArea(
@@ -52,25 +49,7 @@ class HomeScreen extends ConsumerWidget {
                 key: const Key('open-packing'),
                 onPressed: () => context.go(Routes.packing),
                 icon: const Icon(Icons.screen_rotation),
-                label: Text(
-                  env.apiMode == ApiMode.live
-                      ? 'Start packing'
-                      : 'Packing mode (preview)',
-                ),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                key: const Key('open-matching-lab'),
-                onPressed: () => context.go(Routes.matchingLab),
-                icon: const Icon(Icons.science_outlined),
-                label: const Text('On-device matching (test)'),
-              ),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                key: const Key('open-vision-key'),
-                onPressed: () => context.push(Routes.visionKey),
-                icon: const Icon(Icons.key_outlined),
-                label: const Text('Vision key'),
+                label: const Text('Start packing'),
               ),
               const Divider(height: 28),
               ListTile(
@@ -83,17 +62,14 @@ class HomeScreen extends ConsumerWidget {
                 title: const Text('Order history'),
                 onTap: () => context.push(Routes.history),
               ),
-              if (env.apiMode == ApiMode.live)
-                ListTile(
-                  leading: const Icon(Icons.video_library_outlined),
-                  title: const Text('Replay packing photos'),
-                  onTap: () => context.go(Routes.replay),
-                ),
+              ListTile(
+                leading: const Icon(Icons.video_library_outlined),
+                title: const Text('Replay packing photos'),
+                onTap: () => context.go(Routes.replay),
+              ),
               const SizedBox(height: 16),
               Text(
-                env.apiMode == ApiMode.live
-                    ? 'Receipts are read on this device. Packing frames and menu scans go to OpenAI.'
-                    : 'API: ${env.apiMode.name} · ${env.apiBaseUrl}',
+                'Receipts are read on this device. Packing frames and menu scans go to OpenAI.',
                 key: const Key('env-label'),
                 style: text.bodySmall,
                 textAlign: TextAlign.center,

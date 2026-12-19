@@ -1,9 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../app/env.dart';
 import '../data/api_key_store.dart';
 import '../data/openai_vision_client.dart';
-import '../data/scripted_vision_client.dart';
 import '../domain/vision_client.dart';
 
 /// What the UI may know about the OpenAI key. The key itself never leaves
@@ -134,19 +132,9 @@ final apiKeyProvider = NotifierProvider<ApiKeyController, ApiKeyState>(
   ApiKeyController.new,
 );
 
-/// `API_MODE=fake` (default): scripted, offline. `API_MODE=live`: local
-/// receipts and direct OpenAI calls for frames, labels and menus.
-/// A failed live run never falls back to the script.
+/// On-device receipt OCR and direct OpenAI calls for frames, labels and menus.
+/// Tests override this with a scripted client.
 final visionClientProvider = Provider<VisionClient>((ref) {
-  final env = ref.watch(envProvider);
-  switch (env.apiMode) {
-    case ApiMode.fake:
-      return ScriptedVisionClient();
-    case ApiMode.live:
-      final keys = ref.read(apiKeyProvider.notifier);
-      return OpenAiVisionClient(
-        readKey: keys.read,
-        onKeyRejected: keys.rejected,
-      );
-  }
+  final keys = ref.read(apiKeyProvider.notifier);
+  return OpenAiVisionClient(readKey: keys.read, onKeyRejected: keys.rejected);
 });

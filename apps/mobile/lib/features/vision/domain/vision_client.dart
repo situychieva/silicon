@@ -10,7 +10,7 @@ import '../../packing/domain/engine/receipt.dart';
 /// operations on the private demo phone. Order state, frame
 /// sequencing and pickup identity stay in Dart, never in the client.
 abstract interface class VisionClient {
-  /// Reads a full-resolution photo against the catalog without uploading it.
+  /// Reads a receipt photo against the catalog without uploading it.
   Future<VisionResult<ReceiptRead>> readReceipt({
     required Uint8List jpeg,
     required List<CatalogProduct> catalog,

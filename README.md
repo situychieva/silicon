@@ -2,9 +2,9 @@
 
 AI-powered delivery packing assistant. A packer wears an iPhone on a neck mount and places the printed receipt beside the bag. The app reads the order, watches the packing, and speaks up if a wrong item goes in or something is missing before handoff. A merchant sets up by importing the menu they already have from screenshots or photos.
 
-**v0 is a private demo on one team-owned iPhone.** Flutter owns the catalog, packing session and verification. Its [vision client](#vision-client) calls OpenAI directly using a temporary key entered at runtime. Receipt scans work offline. Automatic packing checks and menu import need internet. There is no PackCheck infrastructure to deploy. Keep this build on the demo phone.
+**v0 is a private demo on one team-owned iPhone.** Flutter owns the catalog, packing session and verification. Its [vision client](#vision-client) calls OpenAI directly using a temporary key in the private build. Receipt scans work offline. Automatic packing checks and menu import need internet. There is no PackCheck infrastructure to deploy. Keep this build on the demo phone.
 
-This is the 24-hour build plan. Prove hands-free packing with a manually entered catalog first, then add menu import. The current [mobile scaffold](apps/mobile/README.md) runs a scripted preview.
+This is the 24-hour build plan. Prove hands-free packing with a manually entered catalog first, then add menu import. The current [mobile app](apps/mobile/README.md) runs live packing with OpenAI.
 
 ## Contents
 
@@ -486,7 +486,7 @@ Define a Dart `VisionClient` interface with four operations. For v0, `OpenAiVisi
 
 | Operation | Input | Client returns |
 |---|---|---|
-| `receipt` | Full-resolution still and catalog, on device only | Order number, printed lines, quantities, match and readability flags |
+| `receipt` | Receipt JPEG and catalog, on device only | Order number, printed lines, quantities, match and readability flags |
 | `frame` | One sampled JPEG and compact references for the full catalog | [In-hand items, bag and visibility observations](#the-question-per-frame) |
 | `label` | Two frames of the same unknown pickup | Visible label text, name and variant for each view |
 | `menu` (P1) | Batch of menu photos or screenshots | Deduplicated product drafts and review flags |
@@ -500,9 +500,9 @@ The [REST](contracts/api.md) and [WebSocket](contracts/ws-packing.md) drafts des
 [OpenAI advises against using API keys in mobile apps](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety). A key in a running app can still be extracted. Limit this exception to the developer's own demo phone and replace the direct client before distributing any build.
 
 1. **Before rehearsal**, create a temporary key for a dedicated demo project. Limit its permissions and lifetime, set a spend limit with hard enforcement where available and monitor usage. Alerts alone do not stop requests.
-2. **Before mirroring or recording**, enter the key into a masked developer settings field. The app saves it in the phone's Keychain (this device only, unlocked only, no iCloud sync) so it survives restarts. Exclude it from source, build flags, assets, SQLite, logs and crash reports.
-3. **After an app restart**, restore the order locally. The saved key is loaded before the first screen, so live calls resume without re-entry. Receipt scans, manual checks and the scripted preview need no key.
-4. **After the demo**, use **Clear key** in the app and revoke the key in OpenAI. Keychain items survive deleting the app on iOS, so clear the key before handing the phone on.
+2. **Before building**, put the key in the git-ignored `apps/mobile/dart_defines.local.json` and build with `--dart-define-from-file`. The app has no key-entry screen. Keep the key out of source, assets, SQLite, logs and crash reports, and never share the build.
+3. **After an app restart**, restore the order locally. The built-in key is there from the first screen, so live calls resume. Receipt scans and manual checks need no key.
+4. **After the demo**, revoke the key in OpenAI and remove the build from the phone.
 
 ---
 

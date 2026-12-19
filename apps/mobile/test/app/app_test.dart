@@ -39,14 +39,18 @@ void main() {
     expect(orientationCalls.last, ['DeviceOrientation.portraitUp']);
   });
 
-  testWidgets('boots in portrait merchant mode with fake API by default', (
-    tester,
-  ) async {
+  testWidgets('boots in portrait merchant mode', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: PackCheckApp()));
     await tester.pumpAndSettle();
 
     expect(find.text('PackCheck'), findsOneWidget);
-    expect(find.text('API: fake · http://localhost:8000'), findsOneWidget);
+    expect(find.text('Start packing'), findsOneWidget);
+    expect(
+      find.text(
+        'Receipts are read on this device. Packing frames and menu scans go to OpenAI.',
+      ),
+      findsOneWidget,
+    );
     expect(orientationCalls.last, ['DeviceOrientation.portraitUp']);
   });
 
@@ -56,34 +60,16 @@ void main() {
 
     await tester.tap(find.byKey(const Key('open-packing')));
     await tester.pumpAndSettle();
-    expect(find.text('Reading receipt…'), findsOneWidget);
+    expect(find.text('Scan receipt'), findsOneWidget);
+    expect(find.text('On-device OCR'), findsOneWidget);
     expect(orientationCalls.last, [
       'DeviceOrientation.landscapeLeft',
       'DeviceOrientation.landscapeRight',
     ]);
 
-    await tester.longPress(find.byKey(const Key('packing-surface')));
+    await tester.tap(find.byTooltip('Home'));
     await tester.pumpAndSettle();
     expect(find.text('PackCheck'), findsOneWidget);
     expect(orientationCalls.last, ['DeviceOrientation.portraitUp']);
-  });
-
-  testWidgets('packing demo restarts each time packing mode opens', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const ProviderScope(child: PackCheckApp()));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('open-packing')));
-    await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(700, 200));
-    await tester.pumpAndSettle();
-    expect(find.text('Reading receipt…'), findsNothing);
-
-    await tester.longPress(find.byKey(const Key('packing-surface')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('open-packing')));
-    await tester.pumpAndSettle();
-    expect(find.text('Reading receipt…'), findsOneWidget);
   });
 }
