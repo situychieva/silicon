@@ -5,8 +5,9 @@ import '../../../app/env.dart';
 import '../application/vision_providers.dart';
 
 /// Private demo-phone setup (plan item 1): enter the temporary OpenAI key in
-/// a masked field. The field is cleared on submit and the key stays in
-/// memory only. Stop mirroring and recording before typing it.
+/// a masked field. The field is cleared on submit and the key is saved in the
+/// phone's Keychain until cleared. Stop mirroring and recording before typing
+/// it.
 class VisionKeyScreen extends ConsumerStatefulWidget {
   const VisionKeyScreen({super.key});
 
@@ -38,7 +39,10 @@ class _VisionKeyScreenState extends ConsumerState<VisionKeyScreen> {
     final text = Theme.of(context).textTheme;
     final live = env.apiMode == ApiMode.live;
     final status = switch (key) {
-      ApiKeyState(hasKey: true) => 'Key entered (memory only).',
+      ApiKeyState(hasKey: true, builtIn: true) => 'Key built into this app.',
+      ApiKeyState(hasKey: true, saved: true) => 'Key saved on this phone.',
+      ApiKeyState(hasKey: true) =>
+        'Key entered for this session. Not saved yet.',
       ApiKeyState(rejected: true) => 'The key was rejected. Enter it again.',
       _ => 'No key. Live recognition is paused.',
     };
@@ -57,7 +61,8 @@ class _VisionKeyScreenState extends ConsumerState<VisionKeyScreen> {
           if (live) ...[
             Text(
               'Stop screen mirroring and recording before entering the key. '
-              'It is kept in memory only and is gone after the app closes.',
+              'It is saved in this phone\'s Keychain and stays after the app '
+              'closes. Use Clear key to remove it.',
               style: text.bodyMedium,
             ),
             const SizedBox(height: 16),

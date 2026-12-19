@@ -6,7 +6,7 @@ For the [private v0 demo](../README.md#3-schedule), one iPhone runs the packing 
 
 - Keep each feature small and leave `main` runnable on iPhone. Use `mobile/<nn>-<feature>` branches and the `[mobile]` title prefix. Run `flutter analyze` and `flutter test`.
 - Keep the [scripted preview](../apps/mobile/README.md) runnable without a network. Test real counting with scripted observations through the same Dart engine as live packing. Never switch a failed live run to fake data.
-- Use a [temporary, memory-only key](../README.md#private-demo-key) on the developer's demo phone. Keep this build private. No PackCheck sign-in, proxy, remote session or server database in v0.
+- Use a [temporary key saved in the phone's Keychain](../README.md#private-demo-key) on the developer's demo phone. Keep this build private. No PackCheck sign-in, proxy, remote session or server database in v0.
 - One Riverpod controller owns the session. Screens render `PackingView` and send actions to the controller. Only the pure Dart engine changes counts or decides verification.
 
 ## 1. Monorepo layout
@@ -37,7 +37,7 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 
 ### Private live mode
 
-- Before mirroring, the developer enters the temporary key in a masked field. Clear the field on submission and keep the key only in memory, separate from the persisted packing session. Provide a clear action.
+- Before mirroring, the developer enters the temporary key in a masked field. Clear the field on submission and save the key in the Keychain (this device only), separate from the SQLite packing session. Load it before the first screen. Provide a clear action that deletes it.
 - `OpenAiVisionClient` attaches authorization only to requests to `https://api.openai.com/v1/responses`. Disable redirects and keep headers, image bodies and raw request errors out of logs and crash reports. Record only timing, usage and sanitized error categories.
 - If the key is missing or rejected, pause automatic recognition and preserve manual checks. Request private re-entry before the next call. A rate limit or timeout should pause or back off without discarding a valid key.
 - For v1, replace the Riverpod binding with `ProxyVisionClient` and remove the direct client and key input from distributed builds. Keep the same four operations, typed results and packing engine.
