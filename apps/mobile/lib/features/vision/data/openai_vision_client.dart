@@ -7,20 +7,19 @@ import 'package:dio/dio.dart';
 import '../../packing/domain/engine/order.dart';
 import '../../packing/domain/engine/receipt.dart';
 import '../domain/vision_client.dart';
+import 'local_receipt_reader.dart';
 
 /// The only URL the direct client ever calls. `API_BASE_URL` is ignored.
 final kOpenAiResponsesUrl = Uri.parse('https://api.openai.com/v1/responses');
 
 /// Model settings from README §6 "Model settings for the regular frame
-/// stream" and §7. Starting values; the AI owner tunes them.
+/// stream". Starting values; the AI owner tunes them.
 class OpenAiVisionSettings {
   const OpenAiVisionSettings({
     this.model = 'gpt-6.1-terra',
     this.frameReasoning = 'none',
     this.frameDetail = 'low',
     this.referenceDetail = 'low',
-    this.receiptReasoning = 'low',
-    this.receiptDetail = 'original',
     this.labelReasoning = 'low',
     this.labelDetail = 'high',
     this.menuReasoning = 'low',
@@ -33,8 +32,6 @@ class OpenAiVisionSettings {
   final String frameReasoning;
   final String frameDetail;
   final String referenceDetail;
-  final String receiptReasoning;
-  final String receiptDetail;
   final String labelReasoning;
   final String labelDetail;
   final String menuReasoning;
@@ -43,8 +40,8 @@ class OpenAiVisionSettings {
   final Duration timeout;
 }
 
-/// v0 direct client for the private demo phone. Calls the OpenAI Responses
-/// API with the key held by the key controller ([readKey]).
+/// Live client for the private demo phone. Receipts stay on device. Only
+/// frames, label checks and menu imports call OpenAI with [readKey].
 ///
 /// Never logs or rethrows headers, image bodies or raw errors: failures are
 /// [VisionFailure] categories with at most an HTTP status.
@@ -122,49 +119,7 @@ class OpenAiVisionClient implements VisionClient {
   Future<VisionResult<ReceiptRead>> readReceipt({
     required Uint8List jpeg,
     required List<CatalogProduct> catalog,
-  }) async {
-    final catalogText = [
-      for (final p in catalog)
-        '${p.id}: ${p.name}${p.variant == null ? '' : ' | ${p.variant}'}',
-    ].join('\n');
-    final (json, usage) = await _call(
-      name: 'receipt_read',
-      schema: _receiptSchema,
-      reasoning: settings.receiptReasoning,
-      developer: [
-        _text('$_receiptPrompt\n\nCatalog (id: name | variant):\n$catalogText'),
-      ],
-      user: [_image(jpeg, settings.receiptDetail)],
-    );
-    final lines = <ReceiptLine>[];
-    for (final raw in _list(json, 'lines')) {
-      final l = raw as Map<String, Object?>;
-      final match = switch (l['match']) {
-        'catalog' => ReceiptLineMatch.catalog,
-        'off_catalog' => ReceiptLineMatch.offCatalog,
-        'ambiguous' => ReceiptLineMatch.ambiguous,
-        'unreadable' => ReceiptLineMatch.unreadable,
-        _ => throw const VisionFailure(VisionFailureKind.invalidOutput),
-      };
-      lines.add(
-        ReceiptLine(
-          printedName: (l['printed_name'] as String?) ?? '',
-          variant: l['variant'] as String?,
-          quantity: l['quantity'] as int?,
-          match: match,
-          productId: l['product_id'] as int?,
-        ),
-      );
-    }
-    return VisionResult(
-      ReceiptRead(
-        orderNumber: json['order_number'] as String?,
-        wholeReceiptVisible: _bool(json, 'whole_receipt_visible'),
-        lines: lines,
-      ),
-      usage,
-    );
-  }
+  }) => readLocalReceipt(jpeg: jpeg, catalog: catalog);
 
   @override
   Future<VisionResult<LabelRead>> readLabel({
@@ -398,17 +353,6 @@ const _framePrompt =
     'counter. Do not guess: leave an item out of items_in_hands unless it '
     'clearly matches a reference.';
 
-const _receiptPrompt =
-    'Read this printed restaurant receipt. Extract the order number and every '
-    'printed item line in receipt order with its printed name, variant (size '
-    'or flavor, null if none) and quantity (null if unreadable). For each line '
-    'set match to: catalog with product_id when exactly one catalog product '
-    'and variant fits; off_catalog when the item is clearly printed and no '
-    'catalog product fits; ambiguous when more than one product or variant '
-    'could fit; unreadable when the line is cropped, blurred or unclear. Set '
-    'whole_receipt_visible to false if any part of the receipt is cut off. '
-    'Never guess a variant or skip a line.';
-
 const _labelPrompt =
     'Both images show the same pickup of a packaged item that is not in the '
     'catalog. Ignore the receipt and any text outside the held package. '
@@ -443,28 +387,6 @@ final _frameSchema = _object({
   'hand_over_bag': {'type': 'boolean'},
   'bag_visible': {'type': 'boolean'},
   'view_blocked': {'type': 'boolean'},
-});
-
-final _receiptSchema = _object({
-  'order_number': _nullableString,
-  'whole_receipt_visible': {'type': 'boolean'},
-  'lines': {
-    'type': 'array',
-    'items': _object({
-      'printed_name': {'type': 'string'},
-      'variant': _nullableString,
-      'quantity': {
-        'type': ['integer', 'null'],
-      },
-      'match': {
-        'type': 'string',
-        'enum': ['catalog', 'off_catalog', 'ambiguous', 'unreadable'],
-      },
-      'product_id': {
-        'type': ['integer', 'null'],
-      },
-    }),
-  },
 });
 
 final _labelSchema = _object({

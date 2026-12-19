@@ -103,7 +103,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         !widget.replay &&
         !_dialog &&
         _foreground &&
-        ref.read(apiKeyProvider).hasKey;
+        (!s.active || ref.read(apiKeyProvider).hasKey);
     _mode(enabled ? s.active : null);
   }
 
@@ -113,7 +113,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         !s.running ||
         _dialog ||
         _packing != s.active ||
-        !ref.read(apiKeyProvider).hasKey) {
+        (s.active && !ref.read(apiKeyProvider).hasKey)) {
       return;
     }
     final now = _lastImage = DateTime.now();
@@ -210,16 +210,19 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         : ref.watch(packingViewProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
     final error = failed ? 'Local storage unavailable' : s?.storageError;
+    final scanning = !widget.replay && view is ScanView;
     final status =
         error ??
-        (!hasKey
-            ? 'Enter Vision key on Home for recognition'
-            : s?.problem ??
-                  (widget.replay
-                      ? 'REPLAY  •  Select frames in order'
-                      : s?.lagMs == null
-                      ? 'Live  •  OpenAI'
-                      : 'Live  •  OpenAI  •  ${s!.lagMs} ms'));
+        switch (view) {
+          ScanView() when scanning =>
+            s?.problem ?? 'Receipt scanner  •  On device',
+          _ when !hasKey =>
+            'Manual checks  •  Add a Vision key for automatic checks',
+          _ when s?.problem != null => s!.problem!,
+          _ when widget.replay => 'REPLAY  •  Select frames in order',
+          _ when s?.lagMs == null => 'Live  •  OpenAI',
+          _ => 'Live  •  OpenAI  •  ${s!.lagMs} ms',
+        };
     return Scaffold(
       backgroundColor: PackColors.navy,
       resizeToAvoidBottomInset: false,
@@ -246,7 +249,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                   ),
                 ),
                 if (s != null && s.ready && error == null) ...[
-                  if (s.problem != null && hasKey)
+                  if (s.problem != null && (scanning || hasKey))
                     TextButton(
                       onPressed: s.resume,
                       child: const Text(
@@ -385,16 +388,13 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                                       ? 'Remove the previous receipt'
                                       : s?.reading == true
                                       ? 'Hold still'
-                                      : 'Place receipt beside bag. Center the print inside the guide.',
+                                      : 'Center the order number, items and total inside the guide.',
                                   style: const TextStyle(
                                     color: Colors.white,
                                     fontSize: 18,
                                   ),
                                 ),
-                                if (!widget.replay &&
-                                    hasKey &&
-                                    s != null &&
-                                    s.canScan)
+                                if (scanning && s != null && s.canScan)
                                   Padding(
                                     padding: const EdgeInsets.only(top: 16),
                                     child: FilledButton(

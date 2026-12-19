@@ -92,7 +92,7 @@ class HomeScreen extends ConsumerWidget {
               const SizedBox(height: 16),
               Text(
                 env.apiMode == ApiMode.live
-                    ? 'Private demo · Camera images go to OpenAI'
+                    ? 'Receipts are read on this device. Packing frames and menu scans go to OpenAI.'
                     : 'API: ${env.apiMode.name} · ${env.apiBaseUrl}',
                 key: const Key('env-label'),
                 style: text.bodySmall,

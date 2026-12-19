@@ -24,7 +24,7 @@ For the [private v0 demo](../README.md#3-schedule), one iPhone runs the packing 
 |---|---|
 | Navigation | `go_router` with portrait merchant routes and landscape packing routes |
 | Capture | `image_picker` for menus and packaging, `camera` for receipt stills and packing frames, `wakelock_plus` while packing |
-| Vision | Riverpod provides a [`VisionClient`](../README.md#vision-client). The v0 live implementation uses a dedicated Dio client for the OpenAI Responses API. Scripted tests inject a fake. |
+| Vision | Riverpod provides a [`VisionClient`](../README.md#vision-client). The live implementation reads receipts on device and uses a dedicated Dio client for OpenAI frame, label and menu requests. Scripted tests inject a fake. |
 | Local data | Start with an empty SQLite catalog. Save products locally and keep packaging photos in app storage. |
 | Rules | Pure Dart consumes validated observations, timer ticks and manual actions. It returns updated state and feedback events. |
 | Session | Riverpod serializes changes, persists them in SQLite and exposes the current view. Keep session state independent of the screen lifecycle. |
@@ -39,15 +39,15 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 
 - Before mirroring, the developer enters the temporary key in a masked field. Clear the field on submission and save the key in the Keychain (this device only), separate from the SQLite packing session. Load it before the first screen. Provide a clear action that deletes it.
 - `OpenAiVisionClient` attaches authorization only to requests to `https://api.openai.com/v1/responses`. Disable redirects and keep headers, image bodies and raw request errors out of logs and crash reports. Record only timing, usage and sanitized error categories.
-- If the key is missing or rejected, pause automatic recognition and preserve manual checks. Request private re-entry before the next call. A rate limit or timeout should pause or back off without discarding a valid key.
+- If the key is missing or rejected, pause cloud recognition and preserve local receipt scans and manual checks. Request private re-entry before the next call. A rate limit or timeout should pause or back off without discarding a valid key.
 - For v1, replace the Riverpod binding with `ProxyVisionClient` and remove the direct client and key input from distributed builds. Keep the same four operations, typed results and packing engine.
 
 ### Starting and resuming an order
 
 1. Open the local session. If there is an active order, restore its number, line IDs, quantities, counts and unresolved checks from SQLite. Skip the receipt scan and start announcement on resume. After a cold start, wait for key entry before making any live requests.
-2. Otherwise show "Place receipt beside bag". When a receipt settles in the preview, capture one full-resolution JPEG and make one `receipt` request. Pause further scans until it finishes. Discard replies from abandoned scans.
+2. Otherwise show "Place receipt beside bag". When a receipt settles in the preview, capture one full-resolution JPEG and run [local receipt OCR](../apps/mobile/README.md#on-device-receipts) without uploading the still. Pause further scans until it finishes. Discard replies from abandoned scans.
 3. Validate the [whole receipt](../README.md#7-order-source) locally. Ask for a rescan on unreadable or ambiguous text. Manual entry for a complete catalog order uses the same validation and duplicate checks.
-4. Save the active order and reserve its printed number in the same transaction. Reject reuse within this session, even after verification. Announce the number and total units once and begin analyzing frames.
+4. Save the active order and reserve its printed number in the same transaction. Reject reuse within this session, even after verification. Announce the number and total units once. Begin analyzing frames only with a key.
 5. On verification, stop frame requests, clear the active order and retain its used number. Show success and wait for the old receipt to leave view before scanning again.
 
 ### Live observations and recovery
@@ -100,7 +100,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 |---|---|
 | JPEG encoding is too slow | Measure in an isolate on the phone in the first two hours. Try a Swift encoder through a method channel if needed. |
 | Key exposed during setup | Stop mirroring and recording before entry. Revoke an exposed key immediately. |
-| OpenAI latency or upload limits | Test the full receipt, compact catalog and menu batch directly from the phone. Measure capture-to-alert time. |
+| OpenAI latency or upload limits | Test packing frames with the compact catalog and the menu batch directly from the phone. Measure capture-to-alert time. |
 | Venue Wi-Fi fails | Try cellular. If vision is unavailable, keep manual review available and use the labeled backup video for the demo. |
 | Live recognition is unreliable | Use recorded JPEGs through the same client and packing engine. Label the replay. |
 | Uzbek voice is missing on iOS | Use English or Russian speech and keep the original product names and variants. |

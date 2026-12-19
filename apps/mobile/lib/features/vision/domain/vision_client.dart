@@ -6,11 +6,11 @@ import '../../packing/domain/engine/receipt.dart';
 
 /// The four vision operations of the v0 plan (README §10 "Vision client").
 ///
-/// v0 binds [OpenAiVisionClient] (direct calls, private demo phone only); v1
-/// swaps in a proxy client behind the same interface. Order state, frame
+/// The live client uses local OCR for receipts and OpenAI for the remaining
+/// operations on the private demo phone. Order state, frame
 /// sequencing and pickup identity stay in Dart, never in the client.
 abstract interface class VisionClient {
-  /// Reads a full-resolution receipt photo against the catalog.
+  /// Reads a full-resolution photo against the catalog without uploading it.
   Future<VisionResult<ReceiptRead>> readReceipt({
     required Uint8List jpeg,
     required List<CatalogProduct> catalog,
@@ -135,7 +135,7 @@ class VisionResult<T> {
 }
 
 enum VisionFailureKind {
-  /// No key entered. Pause live recognition, keep manual checks.
+  /// No key entered. Keep receipt scanning and manual checks available.
   missingKey,
 
   /// The key was rejected (401/403). Ask for private re-entry.

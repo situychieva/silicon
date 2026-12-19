@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:packcheck/features/packing/domain/engine/order.dart';
 import 'package:packcheck/features/packing/domain/engine/receipt.dart';
@@ -287,45 +288,101 @@ void main() {
     });
   });
 
-  test('receipt: full detail, catalog in the prompt, typed lines', () async {
-    adapter.body = responseWith({
-      'order_number': '1044',
-      'whole_receipt_visible': true,
-      'lines': [
-        {
-          'printed_name': 'Fries M',
-          'variant': 'Medium',
-          'quantity': 2,
-          'match': 'catalog',
-          'product_id': 5,
-        },
-        {
-          'printed_name': 'Fanta Orange',
-          'variant': '0.5 L',
-          'quantity': 1,
-          'match': 'off_catalog',
-          'product_id': null,
-        },
-      ],
+  group('on-device receipts', () {
+    const channel = MethodChannel('packcheck/receipt_ocr');
+    final messenger =
+        TestWidgetsFlutterBinding.ensureInitialized().defaultBinaryMessenger;
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    Map<String, Object> box(
+      String text,
+      double top, {
+      double left = .2,
+      double confidence = .95,
+    }) => {
+      'text': text,
+      'confidence': confidence,
+      'top': top,
+      'bottom': top + .05,
+      'left': left,
+      'right': left + .2,
+    };
+
+    test(
+      'without a key, rejoins columns in print order without HTTP',
+      () async {
+        key = null;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'recognize');
+          expect(call.arguments, jpeg);
+          return [
+            box('#1044', .1),
+            box('Fries Medium', .2),
+            box('Fanta Orange 0.5 L', .3),
+            box('Items: 3', .4),
+            box('1', .31, left: .7),
+            box('2', .19, left: .7),
+          ];
+        });
+        final result = await client().readReceipt(
+          jpeg: jpeg,
+          catalog: [cola, fries],
+        );
+        expect(adapter.requests, isEmpty);
+        expect(result.usage.inputTokens, 0);
+        expect(result.usage.outputTokens, 0);
+        final read = result.value;
+        expect(read.orderNumber, '1044');
+        expect(read.wholeReceiptVisible, isTrue);
+        expect(read.lines.map((l) => l.match), [
+          ReceiptLineMatch.catalog,
+          ReceiptLineMatch.offCatalog,
+        ]);
+        expect(read.lines.map((l) => l.quantity), [2, 1]);
+        expect(read.lines.first.productId, 5);
+        expect(read.lines.last.productId, isNull);
+      },
+    );
+
+    test(
+      'never skips a clipped or low-confidence row, even with a key',
+      () async {
+        for (final uncertain in [
+          box('1 x Burger', .3, confidence: .2),
+          box('1 x Burger', .3, left: 0),
+        ]) {
+          messenger.setMockMethodCallHandler(
+            channel,
+            (_) async => [
+              box('#1044', .1),
+              box('2 x Fries Medium', .2),
+              uncertain,
+              box('Total 12.00', .4),
+            ],
+          );
+          final result = await client().readReceipt(
+            jpeg: jpeg,
+            catalog: [fries],
+          );
+          expect(result.value.wholeReceiptVisible, isFalse);
+        }
+        expect(adapter.requests, isEmpty);
+      },
+    );
+
+    test('platform failures are sanitized without a cloud fallback', () async {
+      messenger.setMockMethodCallHandler(channel, (_) async {
+        throw PlatformException(
+          code: 'recognition',
+          message: 'private receipt',
+        );
+      });
+      await expectLater(
+        client().readReceipt(jpeg: jpeg, catalog: [cola]),
+        throwsA(isA<VisionFailure>()),
+      );
+      expect(adapter.requests, isEmpty);
     });
-    final read = (await client().readReceipt(
-      jpeg: jpeg,
-      catalog: [cola, fries],
-    )).value;
-
-    final body = adapter.bodies.single;
-    final user = ((body['input'] as List)[1] as Map)['content'] as List;
-    expect(user.single, containsPair('detail', 'original'));
-    expect(body['reasoning'], {'effort': 'low'});
-    expect(jsonEncode(body), contains('7: Coca-Cola | 0.5 L'));
-
-    expect(read.orderNumber, '1044');
-    expect(read.lines.map((l) => l.match), [
-      ReceiptLineMatch.catalog,
-      ReceiptLineMatch.offCatalog,
-    ]);
-    expect(read.lines.first.productId, 5);
-    expect(read.lines.last.productId, isNull);
   });
 
   test('label: two high-detail views', () async {

@@ -152,6 +152,7 @@ void main() {
     await _pump(tester, mode: ApiMode.live);
 
     expect(find.text('Scan receipt'), findsOneWidget);
+    expect(find.textContaining('On device'), findsOneWidget);
     await _next(tester);
     expect(find.text('Scan receipt'), findsOneWidget);
   });

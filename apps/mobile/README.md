@@ -17,18 +17,38 @@ flutter run
 | `API_MODE` | `fake` \| `live` | `fake` |
 | `API_BASE_URL` | absolute `http(s)://host:port` | `http://localhost:8000` |
 
-A bad value fails at launch. The app never silently falls back to fake data. Run the private demo with `flutter run --profile --dart-define=API_MODE=live -d <iphone>`. The app uses OpenAI directly for recognition and SQLite for order state.
+A bad value fails at launch. The app never silently falls back to fake data. Run the private demo with `flutter run --profile --dart-define=API_MODE=live -d <iphone>`. Receipts are read on the phone. Packing frames, package labels and menu imports use OpenAI. SQLite stores order state.
 
 ### Live rehearsal
 
 1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter a product name and take or choose a clear packaging photo. Tap **Apply**, then **Save**. The restaurant name is optional. Every sampled frame includes the full catalog and available compact references.
 2. For AI import, enter the temporary key first. Select menu screenshots or photograph pages, then read them together. Check flagged prices and variants. **Save** commits the reviewed inventory. Finish an active order before editing the catalog.
-3. Open **Start packing** in landscape. Center a light printed receipt in the guide. Automatic capture uses a local brightness, print and motion heuristic. Use **Capture now** if it misses. Remove and reposition a rejected receipt or choose **Manual order**.
+3. Open **Start packing** in landscape. Center a light [printed receipt](#on-device-receipts) in the guide. Automatic capture uses a local brightness, print and motion heuristic. Use **Capture now** if it misses. Remove and reposition a rejected receipt or choose **Manual order**.
 4. During packing, preview samples are taken at about 4 fps. Every other sample is encoded off the UI thread at up to 960 px and sent for analysis. The header shows capture-to-ordered-result latency. The debug console reports speech latency and token counts. A five-second delay pauses recognition. Check the bag before retrying.
-5. Use **Finish** for missing or uncertain items. Confirm one unit at a time. With no key, manual orders and checks still work. Verified orders appear in **Order history**. Use a fresh receipt number for each rehearsal. Numbers remain reserved in this installation.
+5. Use **Finish** for missing or uncertain items. Confirm one unit at a time. Without a key, scan or enter orders and use **Finish** to check them manually. Verified orders appear in **Order history**. Use a fresh receipt number for each rehearsal. Numbers remain reserved in this installation.
 6. **Replay packing photos** uses a separate in-memory order. Enter an order, then select consecutive frames in order at two frames per second. This sends the selected images to OpenAI and leaves real orders untouched.
 
 Run `flutter test integration_test/manual_order_test.dart -d <simulator>` for the keyless inventory and packing smoke test. The scripted tests do not establish recognition accuracy. Rehearse on physical hardware with labeled footage before relying on automatic checks.
+
+### On-device receipts
+
+In live mode, the full-resolution still goes to [Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images) on iOS or [bundled ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) on Android (Latin script). The model needs no setup, key or network. Dart matches the text against the local catalog. A failed scan never uploads the still. With a key, **subsequent packing frames can show the paper** if it stays in view.
+
+For a rehearsal, print a simple ticket like this with a fresh number. Keep the number, every item and the footer in frame.
+
+```text
+Order #1042
+1 x Cheeseburger
+1 x French fries
+1 x Chicken nuggets
+1 x Apple pie
+1 x Coca-Cola 500 ml
+Items: 5
+```
+
+Use one item per line with a printed quantity (e.g. `2 x Apple pie` or `Apple pie x2`). A bare quantity column needs an `Item Qty` heading or a printed unit count. End with the unit count, a total amount, `Thank you` or `End`. Prefer a unit count so the scanner can catch missing rows. It checks names and variants against the catalog, including equivalent sizes like 500 ml and 0.5 L. Clear new products stay on the order. Ambiguous variants, uncertain rows and unsupported formats need a rescan or manual order.
+
+Run `flutter test integration_test/local_receipt_test.dart -d <device>` for a keyless native OCR smoke test on a generated two-column JPEG.
 
 ### Vision key (`API_MODE=live`)
 
@@ -80,7 +100,7 @@ lib/
     │   ├── application/ # session controller and speech
     │   ├── data/   # capture, SQLite and offline preview
     │   └── ui/     # scan, checklist, alert, final check and verified screens
-    ├── vision/     # VisionClient: scripted fake, direct OpenAI client, Keychain-saved key, key screen
+    ├── vision/     # VisionClient: scripted fake, local receipt OCR, direct OpenAI client, key storage and UI
     └── local_matching/  # on-device MobileCLIP-S0 trial (plan item 16), test only
         ├── domain/      # CatalogIndex (vectors + top-3 search), run stats
         ├── data/        # preprocessing, 21 reference views, ONNX encoder, model download, files, JSONL log

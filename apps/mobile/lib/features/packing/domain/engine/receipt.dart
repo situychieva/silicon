@@ -94,14 +94,14 @@ ReceiptCheck validateReceipt(
   required Set<String> usedNumbers,
 }) {
   final number = read.orderNumber?.trim() ?? '';
-  if (number.isEmpty) {
-    return const OrderRejected(ReceiptRejection.unreadable, 'No order number');
-  }
   if (!read.wholeReceiptVisible) {
     return const OrderRejected(
       ReceiptRejection.unreadable,
-      'Part of the receipt is cut off',
+      'Could not read the full receipt',
     );
+  }
+  if (number.isEmpty) {
+    return const OrderRejected(ReceiptRejection.unreadable, 'No order number');
   }
   if (read.lines.isEmpty) {
     return const OrderRejected(ReceiptRejection.unreadable, 'No items');
@@ -123,7 +123,7 @@ ReceiptCheck validateReceipt(
       case ReceiptLineMatch.ambiguous:
         return OrderRejected(
           ReceiptRejection.unmatched,
-          '${line.printedName} matches more than one product',
+          'Unclear product or variant for ${line.printedName}',
         );
       case ReceiptLineMatch.catalog:
         // An invalid model-supplied ID is never proof the item is absent.

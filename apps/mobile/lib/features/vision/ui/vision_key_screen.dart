@@ -44,7 +44,7 @@ class _VisionKeyScreenState extends ConsumerState<VisionKeyScreen> {
       ApiKeyState(hasKey: true) =>
         'Key entered for this session. Not saved yet.',
       ApiKeyState(rejected: true) => 'The key was rejected. Enter it again.',
-      _ => 'No key. Live recognition is paused.',
+      _ => 'No key. Receipt scans still work on this device.',
     };
     return Scaffold(
       appBar: AppBar(title: const Text('Vision key')),

@@ -134,9 +134,9 @@ final apiKeyProvider = NotifierProvider<ApiKeyController, ApiKeyState>(
   ApiKeyController.new,
 );
 
-/// `API_MODE=fake` (default): scripted, offline. `API_MODE=live`: direct
-/// OpenAI calls with the saved key. A failed live run never falls back
-/// to the script.
+/// `API_MODE=fake` (default): scripted, offline. `API_MODE=live`: local
+/// receipts and direct OpenAI calls for frames, labels and menus.
+/// A failed live run never falls back to the script.
 final visionClientProvider = Provider<VisionClient>((ref) {
   final env = ref.watch(envProvider);
   switch (env.apiMode) {
