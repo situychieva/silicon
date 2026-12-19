@@ -283,6 +283,27 @@ void main() {
     },
   );
 
+  test('cancel drops the order and frees its number for a rescan', () async {
+    await session.manual('7', {1: 2});
+    session.markPacked(1);
+    await session.cancel();
+    expect(session.active, isFalse);
+    expect(session.view, isA<ScanView>());
+    expect((session.view as ScanView).afterOrder, isTrue);
+    expect(await store.orders(active: true), isEmpty);
+    expect(await store.orders(active: false), isEmpty);
+    expect(await store.used(), isEmpty);
+    expect(words.last, 'Order 7 cancelled.');
+
+    // Nothing is resumed on reopen, and the same number starts again.
+    session.dispose();
+    await start();
+    expect(session.active, isFalse);
+    await session.manual('7', {1: 1});
+    expect(session.lines.single.packed, 0);
+    expect((await store.orders(active: true)).single.snapshot.orderNumber, '7');
+  });
+
   test('replay does not modify production history or session', () async {
     await session.manual('1', {1: 2});
     session.dispose();
