@@ -27,7 +27,7 @@ Run `flutter test integration_test/manual_order_test.dart -d <simulator>` for th
 
 ### On-device receipts
 
-The app scales the receipt photo to at most 3072 pixels on its longest side and runs [Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images) on iOS or [bundled ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) on Android (Latin script). The model needs no setup, key or network. Dart matches the text against the local catalog. A failed scan never uploads the still. With a key, **subsequent packing frames can show the paper** if it stays in view.
+Keep the whole receipt inside the guide. The app crops landscape photos around the guide with a margin before scaling to at most 3072 pixels on the longest side. It runs [Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images) on iOS or [bundled ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) on Android (Latin script). The model needs no setup, key or network. Dart matches the text against the local catalog. A failed scan never uploads the still. With a key, **subsequent packing frames can show the paper** if it stays in view.
 
 For a rehearsal, print a simple ticket like this with a fresh number. Keep the number, every item and the footer in frame.
 
@@ -42,6 +42,8 @@ Items: 5
 ```
 
 Use one item per line with a printed quantity (e.g. `2 x Apple pie` or `Apple pie x2`). A bare quantity column needs an `Item Qty` heading or a printed unit count. End with the unit count, a total amount, `Thank you` or `End`. Prefer a unit count so the scanner can catch missing rows. It checks names and variants against the catalog, including equivalent sizes like 500 ml and 0.5 L. Clear new products stay on the order. Ambiguous variants, uncertain rows and unsupported formats need a rescan or manual order.
+
+On iOS, the scanner also reads Russian delivery invoices with a `Наименование К-во Цена Сумма` table. It uses the number beside `Заказ`, ignores the external delivery reference and pairs each product with the following `шт` or `порц` quantity row. Free items count toward the required `Количество блюд` total.
 
 Run `flutter test integration_test/local_receipt_test.dart -d <device>` for a keyless native OCR smoke test on a generated two-column JPEG.
 

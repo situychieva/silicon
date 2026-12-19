@@ -215,12 +215,8 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
 
   static Uint8List _resize(Uint8List bytes) => resizeJpeg(bytes, 960);
 
-  /// Bound the JPEG size before passing the still to native OCR.
   Future<Uint8List> _receiptPhoto() async =>
-      compute(_shrinkReceipt, await _camera.still());
-
-  static Uint8List _shrinkReceipt(Uint8List bytes) =>
-      resizeJpeg(bytes, kReceiptLongestSide);
+      compute(encodeReceipt, (await _camera.still(), _gate.region));
 
   @override
   Widget build(BuildContext context) {

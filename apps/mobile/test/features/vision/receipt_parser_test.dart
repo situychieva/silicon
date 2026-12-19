@@ -16,6 +16,70 @@ ReceiptCheck check(
 );
 
 void main() {
+  test('reads a two-line delivery invoice using the local order number', () {
+    // Apple Vision rows with customer details removed. One free item has
+    // no recognized prices, and the quantity heading mixes alphabets.
+    const dishes = [
+      ('COCA COLA 0.5 PET', '1 шт х 12 000 12 000'),
+      ('FANTA 0.5 PET', '1 шт х 12 000 12 000'),
+      ('FUSE TEA PERSIK 0.5', '1 шт х 12 000 12 000'),
+      ('SUV BONAQUA 0.5', '1 шт X 6 000 6 000'),
+      ('KETCHUP CHILI', '1 порц х 4 000 4 000'),
+      ('SARIMSOQLI', '1 порц х 4 000 4 000'),
+      ('DONAR BURGER', '1 порц x 34 000 34 000'),
+      ('SHAURMA L ACHCHIQ', '1 порц х 39 000 39 000'),
+      ('SHAURMA L PISHLOQLI', '1 порц х 42 000 42 000'),
+      ('FRI M', '1 порц х 20 000 20 000'),
+      ('PISHLOQLI', '1 порц х 4 000 4 000'),
+      ('SENDVICH ORIGINAL PODARKA', '1 порц х'),
+      ('CRAFT PAKET', '1 порц х 1 000 1 000'),
+    ];
+    final order = check([
+      'НАКЛАДНАЯ',
+      'Заказ Nº 141',
+      'Номер заказа во внешн',
+      'ей системе: 123456',
+      'Количество человек: 1',
+      'Наименование K-BO Цена Сумма',
+      '--------------------------',
+      for (final (name, quantity) in dishes) ...[name, quantity],
+      'Количество блюд : 13',
+      'Подытог: 190 000',
+      'Доставка 14 000',
+      'Итого к оплате: 204 000',
+      'Карта CLICK DOSTAVKA (проведена) 204 000',
+      'Комментарий к заказу:',
+      'Ne Delever: 123456',
+      'СПАСИБО! ЖДЕМ ВАС СНОВА!',
+    ]) as OrderAccepted;
+    expect(order.orderNumber, '141');
+    expect(order.totalUnits, 13);
+    expect(order.lines.map((l) => l.name), dishes.map((d) => d.$1));
+  });
+
+  test('requires paired names and quantities and a matching dish count', () {
+    const start = ['Заказ № 12', 'Наименование К-во Цена Сумма'];
+    const pair = ['French fries', '2 порц × 4 000 8 000'];
+    const count = 'Количество блюд: 2';
+    final order = check([...start, ...pair, count]) as OrderAccepted;
+    expect(order.lines.single.productId, fries);
+    expect(order.lines.single.expected, 2);
+
+    for (final rows in [
+      [...start, ...pair, 'Итого к оплате: 8 000'],
+      [...start, ...pair, 'Количество блюд: 1'],
+      [...start, ...pair, 'Burger', count],
+      [...start, ...pair, 'Burger', '0 шт х 0 0', count],
+      [...start, 'Burger', '2 ? х 4 000 8 000', count],
+      [...start, '1шт х', '2 шт х', count],
+      [...start, ...pair, count, ...pair],
+      [...start, ...pair, count, '1 x Burger'],
+      [...start, ...pair, count, 'Заказ № 13'],
+    ]) {
+      expect(check(rows), isA<OrderRejected>(), reason: rows.toString());
+    }
+  });
+
   test(
     'reads mixed quantities, groups duplicates and keeps off-catalog sizes',
     () {
