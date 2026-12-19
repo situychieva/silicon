@@ -8,11 +8,13 @@ import 'package:packcheck/features/catalog/catalog.dart';
 import 'package:packcheck/features/packing/application/session.dart';
 import 'package:packcheck/features/packing/data/capture.dart';
 import 'package:packcheck/features/packing/data/frame_buffer.dart';
+import 'package:packcheck/features/packing/data/package_matcher.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../support/mock_ocr.dart';
+import '../../support/package_photo.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -104,6 +106,72 @@ void main() {
       expect(await store.orders(active: false), isEmpty);
     },
   );
+
+  test(
+    'visual suggestions are independent of OCR and never credit a unit',
+    () async {
+      session.dispose();
+      await File('${root.path}/burger.jpg')
+          .writeAsBytes(img.encodeJpg(packagePhoto()));
+      await start();
+      await session.manual('150', {2: 1, 1: 1});
+      final sample = PackageImage.photo(packagePhoto());
+      Future<void> show() => session.packageFrame(sample, DateTime.now());
+      ChecklistView view() => session.view as ChecklistView;
+      final pending = Completer<Object?>();
+      mockOcr((_) => pending.future);
+      final reading = frame();
+      await show();
+      expect(view().suggestedLineId, isNull);
+      await show();
+      expect(view().caption, 'Looks like Cheeseburger');
+      expect(view().suggestedLineId, 2);
+      pending.complete([]);
+      await reading;
+      await session.packageFrame(
+        PackageImage.photo(img.Image(width: 72, height: 72)),
+        DateTime.now(),
+      );
+      expect(view().progress.packed, 0);
+      expect(cues, [Cue.speech]);
+      session.markPacked(view().suggestedLineId!);
+      expect(view().suggestedLineId, isNull);
+      await show();
+      await show();
+      expect(view().caption, 'Already packed · Cheeseburger');
+      expect(view().suggestedLineId, isNull);
+      expect(view().progress.packed, 1);
+      expect(cues, [Cue.speech, Cue.added]);
+    },
+  );
+
+  test('a late package match cannot carry over to an interrupted or different order', () async {
+    session.dispose();
+    await File('${root.path}/burger.jpg')
+        .writeAsBytes(img.encodeJpg(packagePhoto()));
+    await start(replay: true);
+    await session.manual('151', {1: 1});
+    final sample = PackageImage.photo(packagePhoto());
+    Future<void> show() => session.packageFrame(sample, DateTime.now());
+    await show();
+    final lateFrame = show();
+    session.pause('Interrupted');
+    session.resume();
+    await lateFrame;
+    await show();
+    expect((session.view as ChecklistView).suggestedLineId, isNull);
+    await session.cancel();
+    await session.manual('152', {2: 1});
+    await show();
+    expect((session.view as ChecklistView).caption, 'Start packing');
+    await show();
+    expect(
+      (session.view as ChecklistView).caption,
+      'Not ordered · Cheeseburger',
+    );
+    expect((session.view as ChecklistView).suggestedLineId, isNull);
+    expect(await store.orders(active: true), isEmpty);
+  });
 
   test('a failed frame leaves Finish and manual checks available', () async {
     await session.manual('100', {1: 1});

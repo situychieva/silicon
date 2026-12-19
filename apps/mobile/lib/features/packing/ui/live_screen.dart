@@ -15,6 +15,7 @@ import '../../catalog/catalog.dart';
 import '../application/providers.dart';
 import '../application/session.dart';
 import '../data/capture.dart';
+import '../data/package_matcher.dart';
 import '../data/packing_store.dart';
 import '../domain/engine/order.dart';
 import '../domain/packing_view.dart';
@@ -36,8 +37,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   PackingSession? _session;
   bool _foreground = true, _dialog = false, _encoding = false;
   bool? _packing;
-  DateTime? _lastImage, _sample;
-  int _count = 0;
+  DateTime? _lastImage, _sample, _lastPackage;
   Uint8List? _replayImage;
   bool _playing = false;
 
@@ -86,7 +86,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _packing = next;
     _lastImage = null;
     _sample = null;
-    _count = 0;
+    _lastPackage = null;
     _camera.setMode(
       packing: next,
       onImage: _image,
@@ -122,7 +122,16 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       return;
     }
     final now = _lastImage = DateTime.now();
-    if (_sample != null && now.difference(_sample!).inMilliseconds < 245) {
+    // A lid may face the camera for only half a second. The lightweight
+    // visual pass can run at 10 Hz while JPEG/OCR stays at 2 Hz.
+    if (s.canMatchPackage &&
+        (_lastPackage == null ||
+            now.difference(_lastPackage!).inMilliseconds >= 98)) {
+      _lastPackage = now;
+      unawaited(_matchPackage(s, image, now));
+    }
+    if (_sample != null &&
+        now.difference(_sample!).inMilliseconds < (s.active ? 495 : 245)) {
       return;
     }
     _sample = now;
@@ -135,7 +144,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       }
       return;
     }
-    if (_count++ % 2 != 0 || !s.canAnalyze || _encoding) return;
+    if (!s.canAnalyze || _encoding) return;
     final token = s.generation;
     _encoding = true;
     try {
@@ -152,6 +161,21 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       }
     } finally {
       _encoding = false;
+    }
+  }
+
+  Future<void> _matchPackage(
+    PackingSession session,
+    CameraImage image,
+    DateTime at,
+  ) async {
+    final token = session.generation;
+    try {
+      await session.packageFrame(PackageImage.camera(cameraBuffer(image)), at);
+    } catch (_) {
+      if (mounted && token == session.generation) {
+        session.pause('Could not process camera pictures. Tap Retry');
+      }
     }
   }
 
@@ -220,11 +244,13 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       final token = s.generation;
       for (final file in files) {
         if (!mounted || s.generation != token || !s.canAnalyze) break;
-        final jpeg = await compute(_resize, await file.readAsBytes());
+        final (jpeg, sample) = await compute(_resize, await file.readAsBytes());
         if (!mounted || s.generation != token) break;
         setState(() => _replayImage = jpeg);
+        final now = DateTime.now();
         await Future.wait([
-          s.frame(jpeg, DateTime.now()),
+          s.packageFrame(sample, now),
+          s.frame(jpeg, now),
           Future<void>.delayed(const Duration(milliseconds: 500)),
         ]);
       }
@@ -235,7 +261,10 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     }
   }
 
-  static Uint8List _resize(Uint8List bytes) => resizeJpeg(bytes, 960);
+  static (Uint8List, PackageImage) _resize(Uint8List bytes) {
+    final image = decodeUpright(bytes);
+    return (encodeResizedJpeg(image, 960), PackageImage.photo(image));
+  }
 
   Future<Uint8List> _receiptPhoto() async =>
       compute(encodeReceipt, (await _camera.still(), _gate.region));
@@ -254,7 +283,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         error ??
         switch (view) {
           _ when s?.problem != null => 'Paused',
-          _ when widget.replay => 'REPLAY  •  On-device OCR',
+          _ when widget.replay => 'REPLAY  •  On device',
           ChecklistView() => 'Tap each packed item',
           _ => 'On-device OCR',
         };

@@ -67,7 +67,9 @@ class _AddProductDialogState extends State<AddProductDialog> {
               ),
             )
           else
-            const Text('Packaging photo'),
+            const Text(
+              'Center the label or lid in a close-up packaging photo.',
+            ),
           Wrap(
             alignment: WrapAlignment.center,
             children: [

@@ -124,6 +124,30 @@ void main() {
     expect(g.inFrame.bottom, lessThan(700 / 852));
   });
 
+  testWidgets(
+    'a suggestion can confirm a hidden line in either camera layout',
+    (tester) async {
+      _useLandscapePhone(tester);
+      final view = ChecklistView(
+        orderNumber: '141',
+        lines: [for (var id = 1; id <= 13; id++) _line(id, 'Product $id')],
+        caption: 'Looks like Product 11',
+        suggestedLineId: 11,
+      );
+      final packed = <int>[];
+      for (final screen in [
+        ChecklistScreen(view: view, scale: 1, onPacked: packed.add),
+        ChecklistOverlay(view: view, scale: 1, onPacked: packed.add),
+      ]) {
+        await tester.pumpWidget(MaterialApp(home: Scaffold(body: screen)));
+        expect(find.text('Product 11'), findsNothing);
+        await tester.tap(find.text('Looks like Product 11'));
+        expect(packed.single, 11);
+        packed.clear();
+      }
+    },
+  );
+
   testWidgets('portrait stacks the camera above the remaining items', (
     tester,
   ) async {

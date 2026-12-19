@@ -11,18 +11,24 @@ import '../../catalog/catalog.dart';
 import '../../catalog/legacy_samples.dart';
 import '../domain/engine/order.dart';
 import '../domain/engine/packing_engine.dart';
+import 'package_matcher.dart';
 
 final storeProvider = FutureProvider<PackingStore>((ref) async {
   final root = await getApplicationSupportDirectory();
   return PackingStore.open(databaseFactory, '${root.path}/packing.db', root);
 });
 
-/// Product and local thumbnail for the checklist.
+/// The checklist thumbnail and matcher share one background image decode.
 class CatalogReference {
-  const CatalogReference({required this.product, this.packagingJpeg});
+  const CatalogReference({
+    required this.product,
+    this.packagingJpeg,
+    this.signature,
+  });
 
   final CatalogProduct product;
   final Uint8List? packagingJpeg;
+  final PackageSignature? signature;
 }
 
 class SavedOrder {
@@ -177,15 +183,22 @@ class PackingStore {
     List<Product> items,
     Map<int, Uint8List> photos,
   ) {
-    return [
-      for (final p in items)
-        CatalogReference(
-          product: p.catalog,
-          packagingJpeg: photos[p.id] == null
-              ? null
-              : resizeJpeg(photos[p.id]!, 384),
-        ),
-    ];
+    return items.map((p) {
+      final bytes = photos[p.id];
+      if (bytes != null) {
+        try {
+          final image = decodeUpright(bytes);
+          return CatalogReference(
+            product: p.catalog,
+            packagingJpeg: encodeResizedJpeg(image, 384),
+            signature: PackageImage.photo(image).reference(),
+          );
+        } on FormatException {
+          // A bad reference should not block the checklist or OCR.
+        }
+      }
+      return CatalogReference(product: p.catalog);
+    }).toList();
   }
 
   Future<List<SavedOrder>> orders({required bool active}) async =>

@@ -179,19 +179,11 @@ class _RemainingPanel extends StatelessWidget {
               height: captionHeight,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 200),
-                  child: Text(
-                    view.caption,
-                    key: ValueKey(view.caption),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 21 * s,
-                      fontWeight: FontWeight.w700,
-                      color: PackColors.caption,
-                    ),
-                  ),
+                child: _Caption(
+                  view: view,
+                  onPacked: onPacked,
+                  scale: s,
+                  overlay: false,
                 ),
               ),
             ),
@@ -368,22 +360,69 @@ class ChecklistOverlay extends StatelessWidget {
             SizedBox(height: 6 * s),
             Align(
               alignment: Alignment.centerLeft,
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 200),
-                child: Text(
-                  view.caption,
-                  key: ValueKey(view.caption),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 18 * s,
-                    fontWeight: FontWeight.w700,
-                    color: PackColors.scanFrame,
-                  ),
-                ),
+              child: _Caption(
+                view: view,
+                onPacked: onPacked,
+                scale: s,
+                overlay: true,
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Caption extends StatelessWidget {
+  const _Caption({
+    required this.view,
+    required this.onPacked,
+    required this.scale,
+    required this.overlay,
+  });
+  final ChecklistView view;
+  final ValueChanged<int>? onPacked;
+  final double scale;
+  final bool overlay;
+
+  @override
+  Widget build(BuildContext context) {
+    final id = view.suggestedLineId;
+    final color = overlay ? PackColors.scanFrame : PackColors.caption;
+    final text = Text(
+      view.caption,
+      key: ValueKey(view.caption),
+      maxLines: id == null ? 1 : 2,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: (id != null || overlay ? 18 : 21) * scale,
+        height: id == null ? null : 1.1,
+        fontWeight: FontWeight.w700,
+        color: color,
+      ),
+    );
+    if (id == null || onPacked == null) {
+      return AnimatedSwitcher(
+        duration: const Duration(milliseconds: 200),
+        child: text,
+      );
+    }
+    return Semantics(
+      button: true,
+      hint: 'Confirm one packed item',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey('confirm-suggestion-$id'),
+          onTap: () => onPacked!(id),
+          child: Row(
+            children: [
+              Icon(Icons.add_task, size: 24 * scale, color: color),
+              SizedBox(width: 8 * scale),
+              Expanded(child: text),
+            ],
+          ),
         ),
       ),
     );

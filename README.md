@@ -2,7 +2,7 @@
 
 PackCheck reads a printed restaurant order and helps the packer check each item before handoff. A merchant can import a menu from screenshots or photos and save packaging photos alongside the catalog.
 
-**The [mobile app](apps/mobile/README.md) runs offline.** Receipt scans, menu imports, live label hints and replay photos use native text recognition. The packer taps a checklist row for each unit packed. The phone stores the catalog and order history locally. No credentials or backend deployment are required.
+**The [mobile app](apps/mobile/README.md) runs offline.** Receipt scans, menu imports, live label hints and replay photos use native text recognition. Packing also compares packages with local catalog photos. The packer taps a checklist row or a visual suggestion for each unit packed. The phone stores the catalog and order history locally. No credentials or backend deployment are required.
 
 This document includes the original 24-hour goals, scripted automatic packing rules and historical benchmarks. The running app cannot detect hands or bag movements from text. See the [mobile plan](docs/mobile-plan.md#3-packing-session-and-local-ocr) for the current behavior.
 
@@ -159,9 +159,10 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 
 ### How it works
 
-1. During an active order the phone samples up to two JPEGs per second from the camera. Replay uses selected photos in order. Only one label read runs at a time.
-2. The phone looks for a whole row of text matching one known product and variant in two consecutive frames. It can show a label match, a warning for a catalog product outside the order, or a reminder that a line is already complete.
-3. Text can be visible on a package, a receipt or the counter. Only packer confirmation changes counts. A failed scan or disappearing label never counts as a drop.
+1. During packing the phone samples small color and edge maps up to ten times per second. It compares several regions and scales with the whole photo catalog. Two recent matches with a clear lead can show a tappable suggestion, even for a hidden row. See the [video regression](apps/mobile/README.md#replay-the-six-package-regression).
+2. The phone also reads up to two JPEGs per second from the camera. Replay uses selected photos in order. Only one label read runs at a time.
+3. The phone looks for a whole row of text matching one known product and variant in two consecutive frames. It can show a label match, a warning for a catalog product outside the order, or a reminder that a line is already complete.
+4. Packaging and text can be visible on the counter. Only packer confirmation changes counts. A failed scan or disappearing label never counts as a drop.
 
 ### Off-catalog items (P0)
 
@@ -396,7 +397,7 @@ Merchant mode also holds the restaurant name and menu import. Save the catalog a
 
 ## 10. Architecture and contracts
 
-The phone owns the packing session. The camera and photo picker feed a single [on-device OCR channel](apps/mobile/lib/features/vision/data/local_ocr.dart). Dart validates receipts, prepares menu drafts and displays label hints. Packaging photos are stored as local files for the checklist.
+The phone owns the packing session. The camera and photo picker feed a single [on-device OCR channel](apps/mobile/lib/features/vision/data/local_ocr.dart). Dart validates receipts, prepares menu drafts and displays label hints. Packaging photos are stored as local files for the checklist and [visual matcher](apps/mobile/lib/features/packing/data/package_matcher.dart).
 
 ```mermaid
 flowchart LR
@@ -405,6 +406,8 @@ flowchart LR
     OCR -->|Menu rows| Review[Merchant review]
     OCR -->|Live or replay text| Hints[Label hints]
     Catalog[Local catalog] --> Parser
+    Camera --> Match[Visual matcher]
+    Catalog --> Match --> Hints
     Catalog --> Hints
     Review -->|Save| Catalog
     Parser --> Engine[Pure Dart packing engine]
