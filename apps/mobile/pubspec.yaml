@@ -38,6 +38,14 @@ dependencies:
   flutter_riverpod: ^3.5.0
   go_router: ^18.2.1
   dio: ^5.11.1
+  flutter_onnxruntime: ^1.10.0
+  camera: ^0.12.2
+  image: ^4.13.1
+  image_picker: ^1.2.4
+  path_provider: ^2.1.7
+  crypto: ^3.0.8
+  wakelock_plus: ^1.8.0
+  battery_plus: ^7.1.2
 
 dev_dependencies:
   flutter_test:
@@ -55,11 +63,21 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  # flutter_onnxruntime needs Swift Package Manager on iOS: its CocoaPods
+  # install depends on a Microsoft download host that is down.
+  config:
+    enable-swift-package-manager: true
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    - assets/demo_catalog/
+    # The model is optional at build time: run tool/fetch_model.sh to bundle
+    # it, otherwise the app downloads it on first use.
+    - assets/models/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

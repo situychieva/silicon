@@ -39,6 +39,13 @@ class HomeScreen extends ConsumerWidget {
                 icon: const Icon(Icons.screen_rotation),
                 label: const Text('Packing mode (preview)'),
               ),
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const Key('open-matching-lab'),
+                onPressed: () => context.go(Routes.matchingLab),
+                icon: const Icon(Icons.science_outlined),
+                label: const Text('On-device matching (test)'),
+              ),
               const SizedBox(height: 16),
               Text(
                 'API: ${env.apiMode.name} · ${env.apiBaseUrl}',

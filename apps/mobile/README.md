@@ -45,12 +45,35 @@ lib/
 ├── core/api/       # Dio client, ApiException
 └── features/
     ├── home/       # placeholder, replaced by restaurant setup (PR #3)
-    └── packing/
-        ├── domain/ # PackingView: one class per packing screen
-        ├── data/   # fake demo script (the 11 slides of PackCheck-Demo.pdf)
-        └── ui/     # scan, checklist, alert, final check and verified screens
+    ├── packing/
+    │   ├── domain/ # PackingView: one class per packing screen
+    │   ├── data/   # fake demo script (the 11 slides of PackCheck-Demo.pdf)
+    │   └── ui/     # scan, checklist, alert, final check and verified screens
+    └── local_matching/  # on-device MobileCLIP-S0 trial (plan item 16), test only
+        ├── domain/      # CatalogIndex (vectors + top-3 search), run stats
+        ├── data/        # preprocessing, 21 reference views, ONNX encoder, model download, files, JSONL log
+        ├── application/ # index sync, MatchingLab controller
+        └── ui/          # lab screen (portrait), live camera test (landscape)
 ```
 
 In fake mode, packing mode replays the demo from `PackCheck-Demo.pdf`. Tap the right side of the screen to go forward and the left side to go back. Long-press anywhere to return to the home screen.
 
 Switch between merchant and packing mode with `context.go(...)`, not `push`. Each mode's page locks its orientation when it is built.
+
+## On-device matching lab (test only)
+
+Home → **On-device matching (test)** runs [mobile plan item 16](../../docs/mobile-plan.md#7-on-device-catalog-matching) on iOS and Android. Its results go only to the screen and a log file. They never change an order.
+
+1. **Model.** Tap *Download model*. This fetches the MobileCLIP-S0 image encoder (ONNX, fp32, 45.5 MB) from Hugging Face. The URL is pinned to a commit and the file is checked by SHA-256. To work offline, copy `mobileclip_s0_vision_fp32.onnx` into the app's Documents folder (Finder → iPhone → Files) and reopen the lab. *CPU* and *Accelerated* (Core ML on iOS, XNNPACK on Android) each get their own index.
+2. **Packaging photos.** Add one clear photo per variant on a plain background.
+3. **Build index.** Each photo becomes the central 60% view plus 20 deterministic variations (rotation, shift, zoom, tilt, appearance). Each view is encoded as one 512-value vector. Only the vectors are stored, one file per merchant, encoder and preprocessing version. A rebuild re-encodes only changed photos.
+4. **Test.**
+   - *Photos* runs frames exported from recorded clips.
+   - *Live* analyzes the white square of the camera image twice a second and shows the top three products, scores, lead, latency (median and p95) and dropped frames.
+   - If the crop thumbnail looks sideways, use the rotate button.
+
+Logs are JSONL files with one line per analyzed frame (`seq`, `ts`, top three with scores, lead, timings), plus battery level every minute:
+- iOS: `Documents/local-matching/logs/`
+- Android: `adb pull /sdcard/Android/data/uz.packcheck.packcheck/files/local-matching/logs`
+
+iOS needs 16.0 or later and uses Swift Package Manager for ONNX Runtime. This is set in `pubspec.yaml`, so no Podfile is needed.
