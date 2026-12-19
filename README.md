@@ -413,7 +413,7 @@ Cropping product photos out of the menu images is P1. Until then the app shows p
 | New order | Order number and checklist | "Order 1042. Five items. Start packing." |
 | Incomplete or ambiguous receipt | Reposition receipt, with manual entry available | Spoken request to reposition |
 | Previously packed receipt | Waiting for next receipt | — |
-| Correct item | Green tick | Short beep |
+| Correct item | Green tick | Short beep and the product name, e.g. "Coca-Cola, 2 of 3". Turn off with **Say item names** on the home screen or the speaker button while packing. Never interrupts a warning. |
 | Wrong or extra item | Red, full screen | Spoken warning |
 | Missing item | Orange | Spoken product name |
 | Needs a check | Yellow | Spoken request |
