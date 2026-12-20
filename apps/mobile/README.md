@@ -38,9 +38,11 @@ tool/mobileclip.sh test integration_test/mobile_clip_test.dart -d <simulator>
 
 The script downloads the pinned [ONNX image encoder](https://huggingface.co/Xenova/mobileclip_s0) (45.5 MB) and license to `.context/tmp/mobileclip`, verifies SHA-256 and stages them with attribution for the Flutter command. Let it finish before building again. Ordinary builds omit the weights. The phone works offline.
 
-Open **Start packing** with at least one packaging photo. The phone uses color matching while it indexes the photos in the background. The checklist shows **MobileCLIP** when ready. Center one package in the camera and hold it steady for about a second. Two recent matches count an ordered unit. OCR and photo matching share the same count for a package in view. If the encoder fails, color matching resumes.
+After **Save**, the phone generates nine [reference views](../../docs/benchmarks/packaging-2026-12-19.md#reference-views) per new packaging photo in the background. It takes a 60% center crop, four more crops at 40%, 50%, 75% and 90% of the shorter side, and four rotations (±15° and ±30°) with the same framing as the 60% crop. SQLite caches the nine normalized 512-value embeddings by photo content, model and preprocessing version. The generated images are temporary.
 
-Each angle contributes [five center crops](../../docs/benchmarks/packaging-2026-12-19.md#reference-views) at 60%, 40%, 50%, 75% and 90% of the shorter side. SQLite caches normalized 512-value embeddings by photo content, model and preprocessing version. At up to two frames per second, the encoder reads the central 60% square and ranks the full catalog by each product's best cosine similarity. The experimental match cutoffs are 0.71 with a 0.06 lead over the next product. Uncertain frames contribute no match. The center crop cannot detect hands or bag entry.
+Open **Start packing** with at least one packaging photo. Color matching works while the phone finishes indexing and rebuilds missing or stale entries, including older five-view caches. The checklist shows **MobileCLIP** when ready. Center one package in the camera and hold it steady for about a second. Two recent matches count an ordered unit. OCR and photo matching share the same count for a package in view. If the encoder fails, color matching resumes.
+
+At up to two frames per second, the encoder reads the central 60% square once per sampled frame and ranks the full catalog by each product's best cosine similarity across views. The experimental match cutoffs are 0.71 with a 0.06 lead over the next product. Uncertain frames contribute no match. The center crop cannot detect hands or bag entry.
 
 ### Replay the six-package regression
 

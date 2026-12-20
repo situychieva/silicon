@@ -10,6 +10,8 @@ import 'frame_buffer.dart';
 const clipSide = 256;
 const clipDimensions = 512;
 const clipZooms = [.60, .40, .50, .75, .90];
+const clipRotations = [-30, -15, 15, 30];
+final clipViewCount = clipZooms.length + clipRotations.length;
 const clipModel = 'mobileclip_s0_17d3c037.onnx';
 
 /// The ONNX export takes planar RGB in [0, 1], with no mean subtraction.
@@ -37,21 +39,37 @@ Float32List _tensor(img.Image square, {int rotation = 0}) {
 
 List<Float32List> clipPhotoInputs(Uint8List jpeg) {
   final image = decodeUpright(jpeg);
-  return clipZooms.map((zoom) {
-    final side = math.max(
-      1,
-      (math.min(image.width, image.height) * zoom).round(),
-    );
+  final short = math.min(image.width, image.height);
+
+  Float32List view(double zoom, {int angle = 0}) {
+    // Keep the crop size relative to the original, before rotation expands
+    // the canvas. This preserves the label scale and avoids padded corners.
+    final size = math.max(1, (short * zoom).round());
+    final source = angle == 0
+        ? image
+        : img.copyRotate(
+            image,
+            angle: angle,
+            interpolation: img.Interpolation.linear,
+          );
+    // The camera and zooms truncate half pixels. The rotation trial rounded.
+    int offset(int length) =>
+        angle == 0 ? (length - size) ~/ 2 : ((length - size) / 2).round();
     return _tensor(
       img.copyCrop(
-        image,
-        x: (image.width - side) ~/ 2,
-        y: (image.height - side) ~/ 2,
-        width: side,
-        height: side,
+        source,
+        x: offset(source.width),
+        y: offset(source.height),
+        width: size,
+        height: size,
       ),
     );
-  }).toList();
+  }
+
+  return [
+    for (final zoom in clipZooms) view(zoom),
+    for (final angle in clipRotations) view(clipZooms.first, angle: angle),
+  ];
 }
 
 /// Sample the same center square as the first reference view, without
