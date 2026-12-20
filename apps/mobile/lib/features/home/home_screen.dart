@@ -1,19 +1,16 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/brand_logo.dart';
 import '../../app/router.dart';
 import '../../app/theme.dart';
-import '../packing/application/providers.dart';
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final announce = ref.watch(announceItemsProvider);
     return Scaffold(
       body: SafeArea(
         child: Padding(
@@ -69,16 +66,6 @@ class HomeScreen extends ConsumerWidget {
                 leading: const Icon(Icons.video_library_outlined),
                 title: const Text('Replay packing photos'),
                 onTap: () => context.go(Routes.replay),
-              ),
-              SwitchListTile(
-                key: const Key('announce-items'),
-                secondary: const Icon(Icons.record_voice_over_outlined),
-                title: const Text('Say item names'),
-                subtitle: const Text('Speak each item as it goes in the bag'),
-                value: announce.value ?? true,
-                onChanged: announce.hasValue
-                    ? ref.read(announceItemsProvider.notifier).set
-                    : null,
               ),
               const SizedBox(height: 16),
               Text(

@@ -35,12 +35,12 @@ This hands-free flow is a target for future on-device recognition. Today the pac
 
 | Step | The packer | The app |
 |---|---|---|
-| 1 | Places the printed receipt beside the empty bag | Reads the receipt, shows the checklist and says "Order 1042. Five items. Start packing." |
-| 2 | Puts the cheeseburger in the bag | Ticks it, short beep |
-| 3 | Moves the Sprite toward the bag | Red screen, says "Sprite is not on this order" |
+| 1 | Places the printed receipt beside the empty bag | Shows the checklist for order #1042 at 0/5 |
+| 2 | Puts the cheeseburger in the bag | Ticks it and shows 1/5 |
+| 3 | Moves the Sprite toward the bag | Shows "Sprite is not on this order" on a red screen |
 | 4 | Puts the Sprite back, or takes it out of the bag | Clears the alert |
 | 5 | Packs the nuggets, apple pie and Coca-Cola one at a time | Ticks each item and reaches 4/5 |
-| 6 | Pauses as if finished | After a few seconds says "French fries still missing" |
+| 6 | Pauses as if finished | Shows "French fries still missing" after eight seconds |
 | 7 | Puts the fries in | Shows 5/5 and green "Order verified" |
 | 8 | Takes the bag and receipt away | Waits for the next receipt in the same session |
 
@@ -97,8 +97,8 @@ The local catalog starts empty. In **Restaurant & menu**, add each product with 
 
 | Hours | Mobile UI and camera | On-device recognition | Dart engine and storage | Done when |
 |---|---|---|---|---|
-| 0–2 | Test capture, frame sampling and a spoken alert (items 1, 2). Record chest-height clips. | Check local OCR on the phone. | Add rehearsal products and prepare scripted inputs. | The demo receipt is legible from the mount |
-| 2–5 | Automatic receipt capture, spoken start, label hints and checklist (items 8, 9, 10) | Separate off-catalog lines from ambiguous reads. | Validate receipts, prevent duplicate starts and persist the session. | A printed receipt starts the order and tapping a row credits one unit |
+| 0–2 | Test capture, frame sampling and an on-screen alert (items 1, 2). Record chest-height clips. | Check local OCR on the phone. | Add rehearsal products and prepare scripted inputs. | The demo receipt is legible from the mount |
+| 2–5 | Automatic receipt capture, label hints and checklist (items 8, 9, 10) | Separate off-catalog lines from ambiguous reads. | Validate receipts, prevent duplicate starts and persist the session. | A printed receipt starts the order and tapping a row credits one unit |
 | 5–11 | Rescan, manual entry, alerts, line confirmation, verification and reset (items 8, 11, 12) | Test labels with different sizes and save failures for replay. | Handle corrections, idle reminders, recovery and reset. | Both outcomes of #1044 rehearsed |
 | 11–15 | Restaurant setup, menu batch, review, packaging photos (items 3 to 7) | Check menu rows and prices. | Save reviewed catalog and photo references locally. | A receipt starts an order against the imported catalog |
 | 15–18 | Integration and polish on the demo path only (item 13) | Accuracy numbers for the pitch | Test interruption and restart on the phone | Run on the phone alone, then mirror the screen. **Freeze at 18.** |
@@ -112,7 +112,7 @@ Record the backup video the first time the script works end to end, and replace 
 
 | Owner | Owns |
 |---|---|
-| Mobile UI and camera | Capture, frame sampling, manual entry, screens and native iOS speech. [Mobile plan](docs/mobile-plan.md). |
+| Mobile UI and camera | Capture, frame sampling, manual entry, screens and haptic feedback. [Mobile plan](docs/mobile-plan.md). |
 | On-device recognition | Integrate native text recognition, label clips and measure accuracy and latency. |
 | Dart engine and storage | Own the Riverpod session, pure Dart counting and verification, SQLite recovery, local catalog and replay tests inside the Flutter project. |
 | Logistics | The mount, real packaging, a rigid paper bag, printed tickets, the backup video, the pitch deck. |
@@ -128,7 +128,7 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 | Phone | iPhone, rear camera, landscape on the mount (portrait also works), screen facing the packer |
 | Mount | [REMAX RM-C56 magnetic neck mount](https://www.olx.uz/d/obyavlenie/derzhatel-dlya-semki-ot-pervogo-litsa-pov-remax-rm-c56-ID4hk9o.html), listed at 199,000 UZS |
 | Position | Phone 10–15 cm out from the chest, rear camera tilted 35–45° down. Adjust from real footage. |
-| Feedback | Voice first, full-screen colour second, vibration only if it can be felt on the mount |
+| Feedback | On-screen messages and full-screen colour, with vibration for confirmations and alerts |
 | Bag | Rigid paper bag with an open top, short enough that the camera sees the opening |
 | Products | Real packaging for every item in the chosen order and the wrong item. Bring a wrapped cheeseburger, fries carton, nuggets box, apple pie sleeve, Coca-Cola, Sprite and a 0.5 L Fanta Orange for #1044. |
 | Network | Rehearse scanning and packing in airplane mode. |
@@ -179,7 +179,7 @@ The engine also supports the following **scripted** observations for testing fut
 | Packed (`ADD`) | An in-hand item was last seen over the bag and is then gone from the hands for 2 frames |
 | Wrong or extra (`WRONG`, `EXTRA`) | An in-hand item over the bag is not on the order, or its line is already complete. Alert at once, before the drop when possible. The alert clears if the item leaves without being packed. |
 | Removed (`REMOVE`) | A packed item is in hand again. Its count goes down by one and its alert clears. |
-| Missing (`MISSING`) | Nothing packed for 8 seconds while lines remain. Say what is missing, once per pause. |
+| Missing (`MISSING`) | Nothing packed for 8 seconds while lines remain. Show what is missing once per pause. |
 | Unknown (`UNKNOWN`) | An unidentified item is over the bag for 2 frames. Ask the packer to check unless the second pass can resolve it within the deadline. |
 | Blocked (`VISIBILITY_GAP`) | The view is blocked or the bag is out of sight for more than 3 seconds during an order. The order does not verify until the packer confirms. |
 | Verified | Every line is complete and nothing is unresolved |
@@ -252,7 +252,7 @@ Every test item had a catalog entry. When we restricted the catalog to six produ
 
 1. **Place the receipt.** With no active order, the phone shows "Scan receipt". When the receipt is steady, the phone captures one full-resolution JPEG and waits for the read to finish before taking another.
 2. **Read the whole order.** Run [on-device text recognition](apps/mobile/README.md#on-device-receipts) on the photo. Match the order number and item rows locally. Include a printed footer, preferably the total unit count. Distinguish unique catalog matches, clear off-catalog items, ambiguous matches and cropped or unreadable text.
-3. **Start packing.** The Dart engine requires an order number, at least one item and positive whole quantities. Keep each clear off-catalog item on this order only with `product_id: null`. Once every line is accounted for, save the order and its number together in SQLite. Start label reading and announce the order number and total quantity once, including off-catalog items.
+3. **Start packing.** The Dart engine requires an order number, at least one item and positive whole quantities. Keep each clear off-catalog item on this order only with `product_id: null`. Once every line is accounted for, save the order and its number together in SQLite. Start label reading and show the order number and total quantity, including off-catalog items.
 4. **Wait for the next receipt.** After verification the phone stops reading labels, clears the active order and waits for the old receipt to leave view. Keep used numbers for the session so retries, app restarts and repeat scans cannot start the same number twice.
 
 ### If the receipt is incomplete or ambiguous
@@ -352,19 +352,19 @@ Packing also turns to portrait. The camera sits above the remaining list, and al
 - Identical products are one line with a counter. Show the printed name and variant for off-catalog items.
 - An alert takes the whole screen until it is resolved.
 
-| Event | Screen | Sound |
+| Event | Screen | Haptic feedback |
 |---|---|---|
 | Waiting for an order | Place receipt beside bag | — |
 | Reading receipt | Reading receipt… | — |
-| New order | Order number and checklist | "Order 1042. Five items. Start packing." |
-| Incomplete or ambiguous receipt | Reposition receipt, with manual entry available | Spoken request to reposition |
+| New order | Order number, total and checklist | — |
+| Incomplete or ambiguous receipt | Reposition receipt, with manual entry available | — |
 | Previously packed receipt | Waiting for next receipt | — |
-| Correct item | Green tick | Short beep and the product name, e.g. "Coca-Cola, 2 of 3". Turn off with **Say item names** on the home screen or the speaker button while packing. Never interrupts a warning. |
-| Wrong or extra item | Red, full screen | Spoken warning |
-| Missing item | Orange | Spoken product name |
-| Needs a check | Yellow | Spoken request |
-| Unidentified package | Yellow, choose a line or “Nothing added” | “Which item did you pack?” |
-| Order verified | Green, full screen | Success sound |
+| Correct item | Updated count and product name | Light |
+| Wrong or extra item | Red, full-screen warning | Heavy |
+| Missing item reminder | Orange banner with the missing items | — |
+| Needs a check | Yellow with instructions | Heavy |
+| Unidentified package | Yellow, choose a line or “Nothing added” | Heavy |
+| Order verified | Green, full screen | Light |
 
 ### Merchant mode, portrait
 
@@ -415,7 +415,7 @@ flowchart LR
     Session -->|Packer confirmations| Engine
     Session <--> DB[(Local SQLite)]
     Catalog <--> DB
-    Session --> UI[Checklist, alerts and speech]
+    Session --> UI[Checklist, alerts and haptics]
     Hints --> UI
 ```
 
@@ -431,11 +431,11 @@ Use photos in `fixtures/receipts/` and rehearse on the mount. Print a different 
 
 | Scenario | Expected result |
 |---|---|
-| Place receipt #1042 beside the bag | One announcement, all five lines in the order at 0/5 and live packing frames without a tap |
+| Place receipt #1042 beside the bag | All five lines in the order at 0/5 and live packing frames without a tap |
 | Read #1044 with Fanta absent from the catalog | All five items at 0/5, no catalog change |
 | Read two off-catalog sizes and restart the app | Distinct stable line IDs, quantities and variants preserved. Confirming one leaves the other outstanding. |
 | Obscure the order number, crop a line or use an ambiguous variant | No order or packing frames. Repositioning triggers a fresh read. Manual fallback starts the complete order if needed. |
-| Retry a read or resume during packing | Same order and counts, no second announcement |
+| Retry a read or resume during packing | Same order and counts |
 | Leave #1042 in view after verification, then present it again | No second order |
 | Replace it with #1043 | A new checklist with zero packed items in the same session |
 
@@ -468,7 +468,7 @@ Use scripted observations for automatic packing rules, including late results, c
 | Demo script, clean runs in rehearsal | 9 of 10 |
 | P0 clips passing | All eleven |
 | Orders verified with a wrong or missing item, across the clips | 0 |
-| Time from item over the bag to spoken alert | Under 5 seconds. Estimate at hour 2 and verify during live rehearsals. |
+| Time from item over the bag to on-screen alert | Under 5 seconds. Estimate at hour 2 and verify during live rehearsals. |
 | Menu import, products found on the demo screenshots | At least 90% |
 | Readable receipts at the calibrated type size | Correct order number, products, variants and quantities on every prepared receipt |
 | Partial or duplicate orders started in receipt checks | 0 |
