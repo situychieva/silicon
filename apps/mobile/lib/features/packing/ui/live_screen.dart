@@ -766,7 +766,9 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                   children: [
                     Expanded(child: _statusRow(close, status)),
                     const SizedBox(width: 8),
-                    _buttons(actions),
+                    // Give the action pills a width so they can wrap when
+                    // Retry or Select photos is present on a narrow phone.
+                    Flexible(flex: 2, child: _buttons(actions)),
                   ],
                 ),
               ),

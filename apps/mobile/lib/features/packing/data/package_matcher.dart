@@ -35,20 +35,30 @@ int _color(int r, int g, int b) {
   return offset + (hue * 2 + .1).round() % 12;
 }
 
-/// A compact center crop of a merchant's packaging photo.
+/// Compact views of one product. Angles of the same package must never
+/// compete for the runner-up spot in the ambiguity check.
 class PackageSignature {
-  PackageSignature._(this._values);
+  PackageSignature._(this._views);
 
-  final Float32List _values;
+  final List<Float32List> _views;
+
+  static PackageSignature? combine(Iterable<PackageSignature> photos) {
+    final views = photos.expand((photo) => photo._views).toList();
+    return views.isEmpty ? null : PackageSignature._(views);
+  }
 
   // Both histograms store square roots of frequencies, so this dot product
   // gives the Bhattacharyya coefficient. Compare by Hellinger distance.
   double _distance(Float32List patch) {
-    var overlap = 0.0;
-    for (var i = 0; i < patch.length; i++) {
-      overlap += patch[i] * _values[i];
+    var best = 0.0;
+    for (final view in _views) {
+      var overlap = 0.0;
+      for (var i = 0; i < patch.length; i++) {
+        overlap += patch[i] * view[i];
+      }
+      best = math.max(best, overlap);
     }
-    return math.sqrt(math.max(0, 1 - overlap));
+    return math.sqrt(math.max(0, 1 - best));
   }
 }
 
@@ -125,7 +135,7 @@ class PackageImage {
   PackageSignature? reference() {
     final bins = Float32List(3 * _bins);
     if (!_describe(bins, _width ~/ 2, _height ~/ 2, 31)) return null;
-    return PackageSignature._(bins);
+    return PackageSignature._([bins]);
   }
 
   /// Search for a prominent package, ranking distinct products across the

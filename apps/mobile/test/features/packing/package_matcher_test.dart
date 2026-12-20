@@ -35,6 +35,20 @@ void main() {
     expect(PackageImage.camera(buffer).match(refs), 8);
   });
 
+  test('ranks the best angle per product before checking ambiguity', () {
+    final front = PackageImage.photo(packagePhoto());
+    final side = PackageImage.photo(packagePhoto(blue: true));
+    final product = PackageSignature.combine([
+      front.reference()!,
+      front.reference()!,
+      side.reference()!,
+    ])!;
+    expect(front.match({1: product}), 1);
+    expect(side.match({1: product}), 1);
+    expect(side.match({1: product, 2: side.reference()!}), isNull);
+    expect(PackageSignature.combine([]), isNull);
+  });
+
   test('ignores flat references, absent products and lookalike variants', () {
     final plain = PackageImage.photo(img.Image(width: 120, height: 200));
     final red = PackageImage.photo(packagePhoto());

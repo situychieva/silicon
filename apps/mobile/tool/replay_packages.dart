@@ -1,10 +1,11 @@
 // Local regression for the portrait, 30 fps IMG_0824.MOV recording.
-// Usage: dart run tool/replay_packages.dart /path/to/IMG_0824.MOV
+// Usage: dart run tool/replay_packages.dart /path/to/IMG_0824.MOV [--cropped] [--both]
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
+import 'package:packcheck/features/catalog/package_registration.dart';
 import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/data/package_matcher.dart';
 import 'package:packcheck/features/packing/domain/package_tracker.dart';
@@ -19,8 +20,8 @@ const _items = [
   ('PISHLOQLI', 27.0, 29.0),
 ];
 
-// Run twice with different catalog photos, one crop per product per run.
-// Each pair is a timestamp and FFmpeg crop (width:height:left:top).
+// Register full frames by default. The optional pre-cropped comparison uses
+// the old manual FFmpeg boxes (width:height:left:top) at the same timestamps.
 typedef _Shot = (double, String);
 const _galleries = [
   [
@@ -44,6 +45,7 @@ const _galleries = [
 Future<Map<int, PackageSignature>> _references(
   String video,
   List<_Shot> shots,
+  bool cropped,
 ) async {
   final catalog = <int, PackageSignature>{};
   for (final (id, (time, crop)) in shots.indexed) {
@@ -56,8 +58,7 @@ Future<Map<int, PackageSignature>> _references(
       video,
       '-frames:v',
       '1',
-      '-vf',
-      'crop=$crop,scale=384:384',
+      if (cropped) ...['-vf', 'crop=$crop,scale=384:384'],
       '-q:v',
       '2',
       '-f',
@@ -67,7 +68,8 @@ Future<Map<int, PackageSignature>> _references(
       '-',
     ], stdoutEncoding: null);
     if (photo.exitCode != 0) throw StateError(photo.stderr);
-    final image = img.decodeJpg(photo.stdout as Uint8List)!;
+    final bytes = photo.stdout as Uint8List;
+    final image = img.decodeJpg(registerPackagePhoto(bytes))!;
     catalog[id] = PackageImage.photo(image).reference()!;
   }
   return catalog;
@@ -75,8 +77,11 @@ Future<Map<int, PackageSignature>> _references(
 
 // FFmpeg applies the phone's rotation. Stream camera-sized BGRA buffers
 // to the actual matcher without storing the decoded video on disk.
-Future<List<int?>> _replay(String video, List<_Shot> shots) async {
-  final catalog = await _references(video, shots);
+Future<List<int?>> _replay(
+  String video,
+  List<_Shot> shots,
+  Map<int, PackageSignature> catalog,
+) async {
   final decoder = await Process.start('ffmpeg', [
     '-v',
     'error',
@@ -126,9 +131,29 @@ Future<List<int?>> _replay(String video, List<_Shot> shots) async {
 }
 
 Future<void> main(List<String> args) async {
-  for (final (index, shots) in _galleries.indexed) {
-    stdout.writeln('Reference set ${index + 1}');
-    _score(await _replay(args.single, shots));
+  final cropped = args.contains('--cropped');
+  final both = args.contains('--both');
+  final video = args.where((a) => a != '--cropped' && a != '--both').single;
+  final catalogs = [
+    for (final shots in _galleries) await _references(video, shots, cropped),
+  ];
+  stdout.writeln(
+    'Registering ${cropped ? 'pre-cropped photos' : 'full frames'}',
+  );
+  if (both) {
+    stdout.writeln('Two views per product');
+    final combined = {
+      for (final id in catalogs.first.keys)
+        id: PackageSignature.combine(catalogs.map((c) => c[id]!))!,
+    };
+    _score(
+      await _replay(video, _galleries.expand((g) => g).toList(), combined),
+    );
+  } else {
+    for (final (index, shots) in _galleries.indexed) {
+      stdout.writeln('Reference set ${index + 1}');
+      _score(await _replay(video, shots, catalogs[index]));
+    }
   }
 }
 
