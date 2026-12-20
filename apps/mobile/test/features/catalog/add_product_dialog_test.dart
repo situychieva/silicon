@@ -116,30 +116,6 @@ void main() {
     expect(item.photos, [front, side, top]);
   });
 
-  testWidgets('applying preserves saved photos above the new limit', (
-    tester,
-  ) async {
-    const back = (original: 'back.jpg', crop: 'back-crop.jpg');
-    final item = Product(name: 'Juice', photos: [front, side, top, back]);
-    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
-    final result = showDialog<ProductDraft>(
-      context: tester.element(find.byType(Scaffold)),
-      builder: (_) => AddProductDialog(
-        product: item,
-        imageFor: (_) => preview,
-        pickPhoto: (_) async => null,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('View photo 4'), findsOneWidget);
-    expect(find.text('Take'), findsNothing);
-    expect(find.text('Choose'), findsNothing);
-    expect(find.textContaining('You can add another angle'), findsNothing);
-    await tester.tap(find.text('Apply'));
-    await tester.pumpAndSettle();
-    expect((await result)!.photos, [front, side, top, back]);
-  });
-
   testWidgets('auto-crop replaces an old view only in the draft', (
     tester,
   ) async {

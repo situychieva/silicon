@@ -16,10 +16,3 @@ img.Image packagePhoto({bool blue = false}) {
   }
   return photo;
 }
-
-/// The live view leaves room around the catalog label for a hand and rim.
-img.Image framedPackage() {
-  final image = img.Image(width: 288, height: 288);
-  img.fill(image, color: img.ColorRgb8(171, 150, 130));
-  return img.compositeImage(image, packagePhoto(), dstX: 72, dstY: 72);
-}

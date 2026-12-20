@@ -4,8 +4,8 @@ import 'package:image/image.dart' as img;
 
 import '../packing/domain/engine/order.dart';
 
-/// Paths relative to app storage. An uncropped photo uses a single file
-/// for both the original and the recognition reference.
+/// Paths relative to the app's support directory. Before registration,
+/// a single file served as both the original and the recognition reference.
 typedef PackagePhoto = ({String original, String crop});
 
 class Product {

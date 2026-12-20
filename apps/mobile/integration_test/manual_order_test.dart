@@ -95,7 +95,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       final row = (await store.db.query('package_embeddings')).single;
-      expect(row['vectors'], hasLength(512 * 4));
+      expect(row['vectors'], hasLength(9 * 512 * 4));
     } else {
       expect(await store.db.query('package_embeddings'), isEmpty);
     }
@@ -104,12 +104,8 @@ void main() {
     await tester.tap(find.byTooltip('Manage packaging photos'));
     await tester.pumpAndSettle();
     await tap('Take');
-    await tap('Choose');
-    expect(find.byTooltip('View photo 3'), findsOneWidget);
-    expect(find.text('Take'), findsNothing);
-    expect(find.text('Choose'), findsNothing);
     await tap('Apply');
-    await waitFor('3 photos');
+    await waitFor('2 photos');
     await tester.enterText(find.byType(TextField), 'Test kitchen');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tap('Burger');
@@ -130,16 +126,14 @@ void main() {
     expect(product.category, isNull);
     expect(product.variant, isNull);
     expect(product.price, isNull);
-    expect(product.photos, hasLength(3));
-    expect(product.photos.map((view) => view.original).toSet(), hasLength(3));
-    expect(product.photos.map((view) => view.crop).toSet(), hasLength(3));
+    expect(await store.photo(product.photo!), jpeg);
+    expect(product.photos, hasLength(2));
     for (final view in product.photos) {
-      expect(await store.photo(view.original), jpeg);
       final crop = img.decodeJpg(await store.photo(view.crop))!;
       expect(crop.width, crop.height);
       expect(crop.width, lessThan(label.width));
     }
-    expect((await store.references()).single.crops, hasLength(3));
+    expect((await store.references()).single.signature, isNotNull);
     await tap('Manual order');
     await tester.enterText(find.byType(TextField), '1042');
     await tester.testTextInput.receiveAction(TextInputAction.done);

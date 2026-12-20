@@ -18,25 +18,13 @@ void main() {
     );
 
     expect(find.byKey(const Key('splash-screen')), findsOneWidget);
-    expect(find.byKey(const Key('splash-launch-mark')), findsOneWidget);
-    expect(find.text('packcheck'), findsOneWidget);
-    expect(find.text('Catch mistakes during packing.'), findsOneWidget);
+    expect(find.byKey(const Key('splash-logo-mark')), findsOneWidget);
+    expect(find.text('PackCheck'), findsOneWidget);
+    expect(find.text('AI PACKING FOR HORECA'), findsOneWidget);
     expect(completions, 0);
 
-    // Act one: the fries are missing.
+    // Mid-animation: still on splash, not yet complete.
     await tester.pump(const Duration(milliseconds: 1000));
-    expect(find.byKey(const Key('splash-fries')), findsOneWidget);
-    expect(find.byKey(const Key('splash-mascot')), findsNothing);
-    expect(find.text('French fries missing'), findsOneWidget);
-    expect(find.text('Order checked'), findsNothing);
-    expect(completions, 0);
-
-    // Act two: the bag brings them and the order checks out.
-    await tester.pump(const Duration(milliseconds: 1200));
-    expect(find.byKey(const Key('splash-fries')), findsNothing);
-    expect(find.byKey(const Key('splash-mascot')), findsOneWidget);
-    expect(find.text('French fries missing'), findsNothing);
-    expect(find.text('Order checked'), findsOneWidget);
     expect(completions, 0);
 
     // Finish full animation timeline.
@@ -79,12 +67,6 @@ void main() {
       ),
     );
 
-    // Only the last frame: no launch mark or missing fries.
-    expect(find.byKey(const Key('splash-launch-mark')), findsNothing);
-    expect(find.byKey(const Key('splash-fries')), findsNothing);
-    expect(find.byKey(const Key('splash-mascot')), findsOneWidget);
-    expect(find.text('Order checked'), findsOneWidget);
-
     // Completes in the shortened 350ms reduced-motion fade window.
     await tester.pump(const Duration(milliseconds: 400));
     expect(completions, 1);
@@ -97,39 +79,15 @@ void main() {
     tester.view.physicalSize = const Size(320, 568) * 2;
     addTearDown(tester.view.reset);
 
-    for (final progress in [
-      0.0,
-      0.06,
-      0.11,
-      0.30,
-      0.43,
-      0.49,
-      0.57,
-      0.75,
-      1.0,
-    ]) {
+    for (final progress in [0.0, 0.22, 0.44, 0.65, 0.92, 1.0]) {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(),
-          home: SplashScreen(
-            key: ValueKey(progress),
-            progressOverride: progress,
-          ),
+          home: SplashScreen(progressOverride: progress),
         ),
       );
       await tester.pump();
-      expect(
-        find.byKey(const Key('splash-launch-mark')),
-        progress < 0.118 ? findsOneWidget : findsNothing,
-      );
-      expect(
-        find.byKey(const Key('splash-fries')),
-        progress > 0.105 && progress < 0.51 ? findsOneWidget : findsNothing,
-      );
-      expect(
-        find.byKey(const Key('splash-mascot')),
-        progress > 0.47 ? findsOneWidget : findsNothing,
-      );
+      expect(find.byKey(const Key('splash-logo-mark')), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
   });
@@ -144,7 +102,7 @@ void main() {
           body: Column(
             children: [
               PackLogoMark(size: 20),
-              PackLogoMark(size: 96, progress: 0.5),
+              PackLogoMark(size: 96, showBrackets: true, scanProgress: 0.5),
               PackLogoBadge(size: 72),
               PackLogo(scale: 1.0),
             ],
@@ -153,10 +111,8 @@ void main() {
       ),
     );
 
-    expect(find.text('packcheck'), findsOneWidget);
-    expect(find.bySemanticsLabel('PackCheck logo'), findsOneWidget);
-    // The badge is the app icon image; the wordmark carries its own mark.
-    expect(find.byType(PackLogoMark), findsNWidgets(3));
+    expect(find.text('PackCheck'), findsOneWidget);
+    expect(find.byType(PackLogoMark), findsNWidgets(4));
     expect(tester.takeException(), isNull);
   });
 }

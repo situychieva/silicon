@@ -1,7 +1,7 @@
+import '../../packing/domain/engine/label_matching.dart';
 import '../../packing/domain/engine/order.dart';
 import '../../packing/domain/engine/receipt.dart';
 import 'ocr_row.dart';
-import 'product_label.dart';
 
 final _heading = RegExp(
   r'^(?:items? qty|qty items?)(?: price)?$',
@@ -134,6 +134,18 @@ ReceiptRead parseReceiptRows(
 // a printed total. Do not count arbitrary headings or footers as products.
 final _quantityMarker = RegExp(
   r'^(?:\d+|\?)\s*[xX×хХ](?:\s|$)|\s[xX×хХ]\s*(?:\d+|\?)$',
+);
+
+/// The scanned receipt may still be in front of the camera when packing
+/// starts. In particular, invoices can print an exact name above a quantity.
+bool containsReceiptDetails(List<String> rows) => rows.any(
+  (row) =>
+      _looksLikeItem(row, false) ||
+      _heading.hasMatch(row) ||
+      _dishHeading.hasMatch(row) ||
+      _count.hasMatch(row) ||
+      _dishCount.hasMatch(row) ||
+      _footer.hasMatch(row),
 );
 
 bool _looksLikeItem(String text, bool quantityColumn) =>

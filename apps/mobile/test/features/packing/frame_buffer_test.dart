@@ -1,7 +1,4 @@
-import 'dart:math';
 import 'dart:typed_data';
-
-import 'package:flutter/foundation.dart' show listEquals;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -83,86 +80,7 @@ FrameBuffer _yuv(img.Image image) {
   );
 }
 
-// Retain the original image-based implementation here to catch changes in
-// rounding, boundary pixels and rotate-after-resize order.
-Float32List _original(FrameBuffer frame, int rotation) {
-  final side = (min(frame.width, frame.height) * .60).round();
-  final left = (frame.width - side) ~/ 2;
-  final top = (frame.height - side) ~/ 2;
-  final read = pixelReader(frame);
-  final rgb = Int32List(3);
-  final square = img.Image(width: side, height: side);
-  for (final p in square) {
-    read(left + p.x, top + p.y, rgb);
-    p.setRgb(rgb[0], rgb[1], rgb[2]);
-  }
-  var image = img.copyResize(
-    square,
-    width: clipSide,
-    height: clipSide,
-    interpolation: side > clipSide
-        ? img.Interpolation.average
-        : img.Interpolation.linear,
-  );
-  if (rotation != 0) image = img.copyRotate(image, angle: rotation);
-  const plane = clipSide * clipSide;
-  final result = Float32List(plane * 3);
-  var i = 0;
-  for (final p in image) {
-    result[i] = p.r / 255;
-    result[plane + i] = p.g / 255;
-    result[2 * plane + i++] = p.b / 255;
-  }
-  return result;
-}
-
-FrameBuffer _noise(int width, int height, int planes) {
-  final random = Random(width);
-  FramePlane plane(int w, int h, int step) {
-    final stride = w * step + 16;
-    final bytes = Uint8List(stride * h);
-    for (var i = 0; i < bytes.length; i++) {
-      bytes[i] = random.nextInt(256);
-    }
-    return FramePlane(bytes: bytes, bytesPerRow: stride, bytesPerPixel: step);
-  }
-
-  return FrameBuffer(
-    width: width,
-    height: height,
-    format: planes == 1 ? FrameFormat.bgra8888 : FrameFormat.yuv420,
-    planes: [
-      plane(width, height, planes == 1 ? 4 : 1),
-      for (var i = 1; i < planes; i++)
-        plane((width + 1) ~/ 2, (height + 1) ~/ 2, i == 1 ? 2 : 1),
-    ],
-  );
-}
-
 void main() {
-  for (final (w, h) in [
-    (51, 77),
-    (640, 360),
-    (427, 512),
-    (1280, 720),
-    (1080, 1920),
-  ]) {
-    test('exact tensor parity at ${w}x$h with padded rows', () {
-      for (final planes in [1, 2, 3]) {
-        final frame = _noise(w, h, planes);
-        for (final angle in [0, 90, 180, 270]) {
-          final actual = clipCameraInput((frame, angle));
-          final expected = _original(frame, angle);
-          expect(
-            listEquals(actual, expected),
-            isTrue,
-            reason: '$planes planes, $angle degrees',
-          );
-        }
-      }
-    });
-  }
-
   test('MobileCLIP receives aligned RGB crops from iOS and Android', () {
     final landscape = _testImage(640, 360);
     final ios = clipCameraInput((

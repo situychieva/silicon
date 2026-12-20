@@ -25,6 +25,7 @@ class AddProductDialog extends StatefulWidget {
 }
 
 class _AddProductDialogState extends State<AddProductDialog> {
+  // Each angle adds another comparison to every patch of every camera frame.
   static const _limit = 3;
   late final _photos = [...?widget.product?.photos];
   late String _name = widget.product?.name ?? '';
@@ -153,10 +154,6 @@ class _AddProductDialogState extends State<AddProductDialog> {
                 onPressed: _picking ? null : () => _pick(null),
                 icon: const Icon(Icons.crop),
                 label: const Text('Auto-crop'),
-              )
-            else if (_photos.length > _limit)
-              const Text(
-                'You can keep these photos. To add a new one, reduce the set to two.',
               )
             else
               Text(
