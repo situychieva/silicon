@@ -28,7 +28,7 @@ class _Picker extends ImagePickerPlatform {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('Local menu import, packing, replay and history', (tester) async {
+  testWidgets('Local menu import, packing and history', (tester) async {
     final root = await Directory.systemTemp.createTemp('manual_order');
     addTearDown(() => root.delete(recursive: true));
     final label = img.Image(width: 900, height: 300);
@@ -144,18 +144,6 @@ void main() {
     await waitFor('Order verified');
     await tester.tap(find.byIcon(Icons.close));
 
-    await tap('Replay packing photos');
-    await tap('Manual order');
-    await tester.tap(find.byIcon(Icons.add).first);
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), '1043');
-    await tap('Start order');
-    await tap('Select photos');
-    await waitFor('Label matches Test burger');
-    expect(find.text('0/1 packed'), findsOneWidget);
-    await tap('Test burger');
-    await waitFor('Order verified');
-    await tester.tap(find.byIcon(Icons.close));
     await tap('Order history');
     await waitFor('Order #1042  ·  2 items');
     expect((await store.orders(active: false)).single.snapshot.packedUnits, 2);

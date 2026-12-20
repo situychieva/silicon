@@ -12,7 +12,6 @@ abstract final class Routes {
   static const splash = '/splash';
   static const inventory = '/inventory';
   static const history = '/history';
-  static const replay = '/replay';
   static const home = '/';
   static const packing = '/packing';
 }
@@ -45,11 +44,6 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: Routes.inventory, builder: (_, _) => const CatalogScreen()),
       GoRoute(path: Routes.history, builder: (_, _) => const HistoryScreen()),
-      GoRoute(
-        path: Routes.replay,
-        builder: (_, _) =>
-            const OrientationLock.packing(child: LiveScreen(replay: true)),
-      ),
       // Packing mode: landscape on the chest mount, or portrait.
       GoRoute(
         path: Routes.packing,

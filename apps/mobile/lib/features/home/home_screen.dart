@@ -62,11 +62,6 @@ class HomeScreen extends StatelessWidget {
                 title: const Text('Order history'),
                 onTap: () => context.push(Routes.history),
               ),
-              ListTile(
-                leading: const Icon(Icons.video_library_outlined),
-                title: const Text('Replay packing photos'),
-                onTap: () => context.go(Routes.replay),
-              ),
               const SizedBox(height: 16),
               Text(
                 'Receipts, menus and package labels are read on this device. Confirm each item as you pack.',

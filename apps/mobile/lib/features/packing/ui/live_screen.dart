@@ -5,13 +5,11 @@ import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../../../app/router.dart';
 import '../../../app/theme.dart';
-import '../../catalog/catalog.dart';
 import '../application/providers.dart';
 import '../application/session.dart';
 import '../data/capture.dart';
@@ -25,8 +23,8 @@ import 'packing_parts.dart';
 import 'status_screen.dart';
 
 class LiveScreen extends ConsumerStatefulWidget {
-  const LiveScreen({super.key, this.replay = false});
-  final bool replay;
+  const LiveScreen({super.key});
+
   @override
   ConsumerState<LiveScreen> createState() => _LiveState();
 }
@@ -39,8 +37,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   bool _foreground = true, _dialog = false, _encoding = false;
   bool? _packing;
   DateTime? _lastImage, _sample, _lastPackage;
-  Uint8List? _replayImage;
-  bool _playing = false;
 
   /// Packing shows the camera full screen with the checklist over it,
   /// rather than side by side.
@@ -68,7 +64,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       if (_session?.problem == 'Camera interrupted') _session?.resume();
     } else if (_foreground) {
       _foreground = false;
-      if (_packing != null || _playing) _session?.pause('Camera interrupted');
+      if (_packing != null) _session?.pause('Camera interrupted');
       _mode(null);
     }
   }
@@ -112,8 +108,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         }
       });
     }
-    final enabled =
-        s != null && s.running && !widget.replay && !_dialog && _foreground;
+    final enabled = s != null && s.running && !_dialog && _foreground;
     _mode(enabled ? s.active : null);
   }
 
@@ -235,55 +230,20 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _replay(PackingSession s) async {
-    try {
-      final files = await ImagePicker().pickMultiImage(
-        requestFullMetadata: false,
-      );
-      if (!mounted || files.isEmpty || !s.active) return;
-      setState(() => _playing = true);
-      final token = s.generation;
-      for (final file in files) {
-        if (!mounted || s.generation != token || !s.canAnalyze) break;
-        final (jpeg, sample) = await compute(_resize, await file.readAsBytes());
-        if (!mounted || s.generation != token) break;
-        setState(() => _replayImage = jpeg);
-        final now = DateTime.now();
-        await Future.wait([
-          s.packageFrame(sample, now),
-          s.frame(jpeg, now),
-          Future<void>.delayed(const Duration(milliseconds: 500)),
-        ]);
-      }
-    } catch (_) {
-      if (mounted) s.pause('Could not read replay photos');
-    } finally {
-      if (mounted) setState(() => _playing = false);
-    }
-  }
-
-  static (Uint8List, PackageImage) _resize(Uint8List bytes) {
-    final image = decodeUpright(bytes);
-    return (encodeResizedJpeg(image, 960), PackageImage.photo(image));
-  }
-
   Future<Uint8List> _receiptPhoto() async =>
       compute(encodeReceipt, (await _camera.still(), _gate.region));
 
   @override
   Widget build(BuildContext context) {
-    final s = _session = ref.watch(sessionProvider(widget.replay));
+    final s = _session = ref.watch(sessionProvider);
     final failed = ref.watch(storeProvider).hasError;
-    final view = widget.replay
-        ? s?.view ?? const ScanView.searching()
-        : ref.watch(packingViewProvider);
+    final view = s?.view ?? const ScanView.searching();
     WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
     final error = failed ? 'Local storage unavailable' : s?.storageError;
     final status =
         error ??
         switch (view) {
           _ when s?.problem != null => 'Paused',
-          _ when widget.replay => 'REPLAY  •  On device',
           ChecklistView() => 'Tap each packed item',
           _ => 'On-device OCR',
         };
@@ -304,14 +264,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
             child: const Text(
               'Retry',
               style: TextStyle(color: PackColors.scanFrame),
-            ),
-          ),
-        if (widget.replay && s.active && s.running && s.checks.isEmpty)
-          TextButton(
-            onPressed: _playing ? null : () => _replay(s),
-            child: Text(
-              _playing ? 'Playing…' : 'Select photos',
-              style: const TextStyle(color: PackColors.scanFrame),
             ),
           ),
         if (view is ScanView && !s.reading)
@@ -451,9 +403,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   }
 
   Widget _preview() {
-    if (widget.replay && _replayImage != null) {
-      return Image.memory(_replayImage!, gaplessPlayback: true);
-    }
     return ColoredBox(
       color: Colors.black,
       child: Center(
@@ -486,14 +435,9 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     final reading = s?.reading == true;
     final paused = s?.problem != null;
     final failed = s?.scanError != null || paused;
-    final canCapture = !widget.replay && s != null && s.canScan;
+    final canCapture = s != null && s.canScan;
     final (title, hint) = paused
         ? ('Paused', '${s!.problem!}.')
-        : widget.replay
-        ? (
-            'Replay order',
-            'Enter the order manually, then select recorded frames. Replay does not change saved orders.',
-          )
         : reading
         ? ('Reading receipt…', 'Hold still for a moment')
         : failed
@@ -577,17 +521,14 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
             return Stack(
               fit: StackFit.expand,
               children: [
-                if (widget.replay && _replayImage != null)
-                  Image.memory(_replayImage!, gaplessPlayback: true)
-                else if (c == null)
+                if (c == null)
                   const _NoCamera()
                 else
                   _CoverPreview(c, aspect: aspect),
-                if (!widget.replay)
-                  CustomPaint(
-                    key: const Key('receipt-guide'),
-                    painter: _ScanMask(hole: rect, color: frameColor),
-                  ),
+                CustomPaint(
+                  key: const Key('receipt-guide'),
+                  painter: _ScanMask(hole: rect, color: frameColor),
+                ),
                 if (reading)
                   Positioned.fromRect(
                     rect: rect,
@@ -727,23 +668,16 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
           return Stack(
             fit: StackFit.expand,
             children: [
-              if (widget.replay && _replayImage != null)
-                Image.memory(
-                  _replayImage!,
-                  gaplessPlayback: true,
-                  fit: BoxFit.cover,
-                )
-              else
-                ValueListenableBuilder(
-                  valueListenable: _camera.camera,
-                  builder: (context, c, _) => c == null
-                      ? const _NoCamera()
-                      : ValueListenableBuilder(
-                          valueListenable: c,
-                          builder: (context, value, _) =>
-                              _CoverPreview(c, aspect: shownAspect(value)),
-                        ),
-                ),
+              ValueListenableBuilder(
+                valueListenable: _camera.camera,
+                builder: (context, c, _) => c == null
+                    ? const _NoCamera()
+                    : ValueListenableBuilder(
+                        valueListenable: c,
+                        builder: (context, value, _) =>
+                            _CoverPreview(c, aspect: shownAspect(value)),
+                      ),
+              ),
               Positioned(
                 left: pad.left + 8,
                 right: pad.right + 8,
@@ -754,7 +688,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                     Expanded(child: _statusRow(close, status)),
                     const SizedBox(width: 8),
                     // Give the action pills a width so they can wrap when
-                    // Retry or Select photos is present on a narrow phone.
+                    // Retry is present on a narrow phone.
                     Flexible(flex: 2, child: _buttons(actions)),
                   ],
                 ),
