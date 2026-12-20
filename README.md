@@ -4,6 +4,10 @@ PackCheck reads a printed restaurant order and helps the packer check each item 
 
 **The [mobile app](apps/mobile/README.md) runs offline.** Receipt scans, menu imports and package labels use native text recognition. Packing also compares packages with local catalog photos. Show one item at a time. Stable matches count automatically, and the last required unit verifies the order if no checks remain. The phone stores the catalog and order history locally. No credentials or backend deployment are required.
 
+**[Landing page and elevator pitch](apps/web/index.html)** — Run `python3 -m http.server 4173 --directory apps/web` from the repository root and open [localhost:4173](http://localhost:4173). Choose **View pitch** or [open the presentation](http://localhost:4173/#pitch-1). Use the left and right arrows to change slides and Escape to exit. Slides advance manually.
+
+Slide three explains the packing flow. For a live scan, mirror the [mobile prototype](apps/mobile/README.md#live-rehearsal).
+
 This document includes the original 24-hour goals, scripted automatic packing rules and historical benchmarks. The running app cannot detect hands or bag movements from text. See the [mobile plan](docs/mobile-plan.md#3-packing-session-and-local-ocr) for the current behavior.
 
 ## Contents
@@ -607,6 +611,7 @@ These are planning allowances. Track founder hours separately. Under the cap, st
 | Path | Owner | What |
 |---|---|---|
 | `apps/mobile/` | Mobile, AI and engine | Flutter screens, camera, native OCR, Dart rules, local data and tests |
+| `apps/web/` | Website | Static landing page and presentation |
 | `apps/backend/` | Future v1 work | No service required for scanning or packing. |
 | `contracts/` | Everyone | Archived drafts from the earlier full backend design |
 | `fixtures/` | Everyone | Sample menus, receipts and short recorded footage for tests and the demo |

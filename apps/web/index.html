@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PackCheck — Offline AI packing assistant for restaurants</title>
+  <meta name="description" content="PackCheck is an offline AI assistant that helps restaurant teams catch mistakes as they pack. Explore our Tashkent pilot.">
+  <meta name="theme-color" content="#FFE483">
+  <link rel="icon" href="assets/mark.svg">
+  <link rel="preload" href="assets/bricolage.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="styles.css?v=fadcef20">
+  <script src="site.js" defer></script>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="symbols" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="slides" viewBox="0 0 24 24"><path d="M2 4h20M4 4v13h16V4m-8 13v4m-4 0h8"/><path d="m11 8 4 2.5-4 2.5Z"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  </svg>
+  <header id="top">
+    <div class="wrap bar">
+      <a class="brand" href="#top">PackCheck<img src="assets/mark.svg" alt=""></a>
+      <nav id="navigation" aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="#pitch-1">View pitch</a>
+      </nav>
+      <a class="button small join" href="#pilot">Join the pilot <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+      <div class="pitch-only cue" aria-live="polite"></div>
+      <a class="pitch-only exit" href="#top">Exit pitch <svg aria-hidden="true"><use href="#close"/></svg></a>
+      <button class="toggle" aria-expanded="false" aria-controls="navigation" aria-label="Toggle navigation">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+      </button>
+    </div>
+  </header>
+  <main>
+    <section class="hero wrap pitch-only" data-slide="Problem">
+      <div class="intro">
+        <h1 class="pitch-only">The courier left.<br><span>The fries didn’t.</span></h1>
+        <p class="pitch-only">One missing item can mean a refund or a second delivery.</p>
+      </div>
+      <div class="visual">
+        <img class="order" src="assets/fries.webp" loading="lazy" alt="A startled carton of fries waving for attention">
+        <div class="verified pitch-only">
+          <span class="seal">!</span>
+          <div>French fries missing<small>4 of 5 items checked</small></div>
+        </div>
+      </div>
+    </section>
+    <section class="hero wrap solution" data-slide="Solution">
+      <div class="intro">
+        <h1>Catch mistakes <span>during packing.</span></h1>
+        <p>PackCheck runs offline. Local AI helps your team catch missing items and mix-ups during the rush.</p>
+        <div class="actions">
+          <a class="button web-only" href="#how">See how it works <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          <a class="button pitch-only" href="#pitch-3">See how it works <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          <a class="button secondary web-only" href="#pitch-1"><svg aria-hidden="true"><use href="#slides"/></svg> View pitch</a>
+        </div>
+      </div>
+      <img class="mascot" src="assets/mascot.webp" width="1254" height="1254" fetchpriority="high"
+           alt="A smiling takeout bag carrying fries and a checked receipt">
+    </section>
+    <section class="how" id="how" data-slide="How it works">
+      <div class="wrap section">
+        <div class="label">Our vision</div>
+        <h2>Your team packs. PackCheck keeps up.</h2>
+        <p class="lead">An overhead camera checks the order while you pack as usual.</p>
+        <ul class="outcomes">
+          <li>
+            <img src="assets/step-2.webp" alt="" width="160" height="160">
+            <div>
+              <h3>Everything matches?</h3>
+              <p>PackCheck stays quiet.</p>
+            </div>
+          </li>
+          <li>
+            <img src="assets/fries.webp" alt="" width="160" height="160">
+            <div>
+              <h3>Missing fries?</h3>
+              <p>You get an alert before handoff.</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="pilot" data-slide="Team &amp; pilot">
+      <div class="wrap section split">
+        <div>
+          <div class="label">Tashkent pilot</div>
+          <h2>Let’s test PackCheck in your kitchen.</h2>
+          <p>Our team built an offline prototype. Now we’re looking for two restaurant branches in Tashkent to measure packing time, mistakes and refund costs.</p>
+          <a class="button web-only" href="https://t.me/ulfat_abjabborov" target="_blank" rel="noopener">Discuss a pilot <svg class="up" aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+        <div class="plan">
+          <h3>Our 90-day plan</h3>
+          <p><b>01</b>Interview 15 operators and recruit two branches.</p>
+          <p><b>02</b>Compare 1,000 assisted orders with 1,000 packed as usual.</p>
+          <p><b>03</b>Review savings with managers and aim for our first paying branch.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <a class="brand" href="#top">PackCheck<img src="assets/mark.svg" alt=""></a>
+    <a href="https://github.com/situychieva/silicon">GitHub <svg class="up" aria-hidden="true"><use href="#arrow"/></svg></a>
+  </footer>
+  <div class="pitch-only controls" role="group" aria-label="Pitch controls">
+    <div class="wrap">
+      <button class="prev" aria-label="Previous slide"><svg aria-hidden="true"><use href="#arrow"/></svg> Back</button>
+      <div class="progress"></div>
+      <button class="next">Next <svg aria-hidden="true"><use href="#arrow"/></svg></button>
+    </div>
+  </div>
+</body>
+</html>
