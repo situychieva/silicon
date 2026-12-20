@@ -2,9 +2,9 @@
 
 PackCheck reads a printed restaurant order and helps the packer check each item before handoff. A merchant can import a menu from screenshots or photos and save packaging photos alongside the catalog.
 
-**The [mobile app](apps/mobile/README.md) runs offline.** Receipt scanning and menu import use native text recognition. In ordinary builds, use **Review** to confirm packed units. The [noncommercial MobileCLIP research build](apps/mobile/README.md#mobileclip-s0-research-build) can count packages with catalog photos automatically. The last required unit verifies the order if no checks remain. The phone stores the catalog and order history locally. No credentials or backend deployment are required.
+**The [mobile app](apps/mobile/README.md) runs offline.** Receipt scanning and menu import use native text recognition. In ordinary builds, use **Review** to confirm packed units. The [noncommercial MobileCLIP research build](apps/mobile/README.md#mobileclip-s0-research-build) uses catalog photos to recognize packages and counts a unit after the bag detector confirms a deposit. The last required unit verifies the order if no checks remain. The phone stores the catalog and order history locally. No credentials or backend deployment are required.
 
-This document includes the original 24-hour goals, scripted automatic packing rules and historical benchmarks. The running app cannot detect hands or bag movements. See the [mobile plan](docs/mobile-plan.md#3-packing-session-and-local-ocr) for the current behavior.
+See the [bag entry prototype](apps/mobile/README.md#offline-bag-entry-prototype) and the [mobile plan](docs/mobile-plan.md#3-packing-session-and-local-ocr) for the current behavior.
 
 ## Contents
 
@@ -29,7 +29,7 @@ This document includes the original 24-hour goals, scripted automatic packing ru
 
 ## 1. The demo we are building toward
 
-The research build counts visible packages. Tracking their movement into and out of the bag is a future goal. The printed receipt can include catalog products and clearly printed items missing from the catalog. Neither the catalog nor the order has a fixed item limit.
+The printed receipt can include catalog products and clearly printed items missing from the catalog. Neither the catalog nor the order has a fixed item limit.
 
 **Example order #1042** includes a cheeseburger, French fries, chicken nuggets, apple pie and Coca-Cola, one of each. A Sprite from the same catalog sits on the counter as the wrong item.
 
@@ -38,13 +38,13 @@ The research build counts visible packages. Tracking their movement into and out
 | 1 | Places the printed receipt beside the empty bag | Shows the checklist at 0/5 with a local order number |
 | 2 | Puts the cheeseburger in the bag | Ticks it and shows 1/5 |
 | 3 | Moves the Sprite toward the bag | Shows "Sprite is not on this order" on a red screen |
-| 4 | Puts the Sprite back, or takes it out of the bag | Clears the alert |
+| 4 | Puts the Sprite back or takes it out, then taps **Put back or removed** | Clears the alert |
 | 5 | Packs the nuggets, apple pie and Coca-Cola one at a time | Ticks each item and reaches 4/5 |
 | 6 | Pauses as if finished | Shows "French fries still missing" after eight seconds |
 | 7 | Puts the fries in | Shows 5/5 and green "Order verified" |
 | 8 | Takes the bag and receipt away | Waits for the next receipt in the same session |
 
-For a different receipt, use a catalog product outside the order for the wrong-item alert and leave one ordered item until after the pause. A clean run goes from receipt to verification without touching the phone. The target is 9 clean runs in 10 rehearsals with the full demo catalog.
+For a different receipt, use a catalog product outside the order for the wrong-item alert and leave one ordered item until after the pause. A correct order can go from receipt to verification hands-free. The wrong-item rehearsal requires confirmation. The target is 9 clean runs in 10 rehearsals with the full demo catalog.
 
 **Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the catalog. The checklist still starts at 0/5. Check the printed size on the bottle and use [Review](#off-catalog-items-p0) to confirm it. A visible name alone never triggers a count.
 
@@ -61,9 +61,9 @@ The pitch has three parts:
 ### Current packing flow
 
 1. Placing a receipt starts one order hands-free using the readable items. If none are clear, rescan or enter the order manually.
-2. Move the receipt aside. When **MobileCLIP · Auto-count** appears, center one package at a time. Two clear matches against the catalog photos count one unit.
+2. Move the receipt aside. In **MobileCLIP · Auto-count**, center one item at a time, keeping the package, your hand and the open bag in view through release. Wait for **Packed** or use **Review**.
 3. The Dart engine updates the checklist, reminds the packer of missing products and verifies the order automatically when all counts and checks are complete.
-4. Use **Review** for all other units, including off-catalog items and products without photos.
+4. Use **Review** to reconcile the checklist with the bag in ordinary builds and when evidence is missing.
 
 The local catalog starts empty. In **Restaurant & menu**, add each product with a name and a packaging photo. Save the catalog to make the products available for receipt matching, manual entry and recognition.
 
@@ -83,7 +83,7 @@ The local catalog starts empty. In **Restaurant & menu**, add each product with 
 |---|---|
 | FastAPI, WebSockets, server database and session synchronization | All scanning, packing decisions and durable app state stay on the phone. |
 | Menu page uploads | Local OCR reads one page at a time. Dart merges drafts by name and variant. |
-| Automatic pickup and removal detection | Count visible products automatically. Test hand and bag movement with scripted observations ([section 6](#6-packing-recognition)). |
+| Automatic pickup and removal detection | Track a single recognized deposit and correct removals in Review ([section 6](#6-packing-recognition)). |
 | Receipt read from the video stream | One full-resolution receipt photo starts the order. Manual entry is the fallback ([section 7](#7-order-source)). |
 | 12 tables, order history, aliases | Local SQLite for the catalog, current session and order numbers. No history screen in P0. |
 | Three checklist layouts for large orders | Unfinished lines in receipt order, then "+N more". |
@@ -97,7 +97,7 @@ The local catalog starts empty. In **Restaurant & menu**, add each product with 
 | Hours | Mobile UI and camera | On-device recognition | Dart engine and storage | Done when |
 |---|---|---|---|---|
 | 0–2 | Test capture, frame sampling and an on-screen alert (items 1, 2). Record chest-height clips. | Check local OCR on the phone. | Add rehearsal products and prepare scripted inputs. | The demo receipt is legible from the mount |
-| 2–5 | Automatic receipt capture, product counting and checklist (items 8, 9, 10) | Separate off-catalog lines from ambiguous reads. | Validate receipts, prevent duplicate starts and persist the session. | A printed receipt starts the order and a stable match counts one unit |
+| 2–5 | Automatic receipt capture, product counting and checklist (items 8, 9, 10) | Separate off-catalog lines from ambiguous reads. | Validate receipts, prevent duplicate starts and persist the session. | A printed receipt starts the order and a confirmed deposit counts one unit |
 | 5–11 | Rescan, manual entry, alerts, line confirmation, verification and reset (items 8, 11, 12) | Test labels with different sizes and save failures for regression tests. | Handle corrections, idle reminders, recovery and reset. | Both outcomes of #1044 rehearsed |
 | 11–15 | Restaurant setup, menu batch, review, packaging photos (items 3 to 7) | Check menu rows and prices. | Save reviewed catalog and photo references locally. | A receipt starts an order against the imported catalog |
 | 15–18 | Integration and polish on the demo path only (item 13) | Accuracy numbers for the pitch | Test interruption and restart on the phone | Run on the phone alone, then mirror the screen. **Freeze at 18.** |
@@ -159,8 +159,9 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 ### How it works
 
 1. The research build prepares MobileCLIP in the background. Only **MobileCLIP · Auto-count** enables automatic counting. **Review** works during preparation, after a model failure and in ordinary builds.
-2. At up to ten samples per second, MobileCLIP compares the center square against all available catalog photos. The phone drops frames while inference is busy. A clear winner in two fresh frames less than 700 ms apart counts one unit on an unfinished line, including hidden rows.
-3. An unordered product or a completed line can show a warning without changing counts. Keep the counted package out of view for at least 2.5 seconds before showing another unit of the same product. A match alone cannot prove bag entry.
+2. At up to ten samples per second, MobileCLIP compares the center square against all available catalog photos. The phone drops frames while inference is busy. A clear winner in two fresh frames less than 700 ms apart identifies a package.
+3. After a stable recognition, [YOLOE-26n-Seg](apps/mobile/README.md#offline-bag-entry-prototype) checks for a wide paper bag and locates the hand. One tracker follows the matched colors down to the front fold and checks for release. YOLOE stops when the transfer ends or needs review.
+4. Keep one package in hand at a time. Leave at least 2.5 seconds of clear camera observations between identical units. Use **Review** if the opening, hand or package is hidden.
 
 ### Off-catalog items (P0)
 
@@ -168,21 +169,18 @@ The checklist retains the printed name and size. Open **Review** and confirm the
 
 ### The rules
 
-The engine also supports the following **scripted** observations for testing future automatic recognition. The live research build supplies MobileCLIP matches. Timers, counting and verification run in the live app.
+The live scanner and simulated camera tests share the Dart engine.
 
-| Rule | Starting value |
+| Rule | Evidence or action |
 |---|---|
-| Frames analyzed | 2 per second, sampled locally from 4 captured per second |
-| In hand | The same product in 2 analyzed frames in a row |
-| Packed (`ADD`) | An in-hand item was last seen over the bag and is then gone from the hands for 2 frames |
-| Wrong or extra (`WRONG`, `EXTRA`) | An in-hand item over the bag is not on the order, or its line is already complete. Alert at once, before the drop when possible. The alert clears if the item leaves without being packed. |
-| Removed (`REMOVE`) | A packed item is in hand again. Its count goes down by one and its alert clears. |
-| Missing (`MISSING`) | Nothing packed for 8 seconds while lines remain. Show what is missing once per pause. |
-| Unknown (`UNKNOWN`) | An unidentified item is over the bag for 2 frames. Ask the packer to check unless the second pass can resolve it within the deadline. |
-| Blocked (`VISIBILITY_GAP`) | The view is blocked or the bag is out of sight for more than 3 seconds during an order. The order does not verify until the packer confirms. |
-| Verified | Every line is complete and nothing is unresolved |
-
-Known limits of these rules: an item set down out of the hands near the bag counts as packed, and two identical items grabbed together count once unless the model lists both. If clips show either, the fix belongs in the rules.
+| Sampling | Target 8–10 frames per second, skipping frames while the detector is busy. |
+| Packed | Track a held package toward the opening. Require progressive occlusion at the front rim, visible hand withdrawal and stable evidence of the package inside after release. |
+| Wrong or extra | Warn on identified approach. Pause until the packer confirms **Put back or removed**. |
+| Removed | Before verification, use **Review → Remove a packed item → Remove one**. The camera stops following each item after release. |
+| Missing | Remind once after eight seconds without progress. |
+| Unknown | Check an ambiguous transfer or conflicting recognition. Allow up to four seconds for release after approach. |
+| Blocked | Losing the visible fold during a transfer requires a check. A camera interruption longer than three seconds also requires a bag check. |
+| Verified | Every line complete, no outstanding movement or open checks. |
 
 ### Packing latency benchmark
 
@@ -225,9 +223,9 @@ With caching disabled for all requests, the same token counts would cost about $
 
 The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package matching. After a catalog save, the phone builds nine embeddings per new photo in the background from the center crop, four zoom levels and four rotations. The standard build uses manual review.
 
-During packing, the encoder compares the center of the frame with the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. It ranks products by their closest view and keeps the top three distinct products. A clear winner across two recent frames counts one unit on a matching unfinished line. Open checks still block verification. See the [evaluation plan](docs/mobile-plan.md#7-on-device-catalog-matching).
+During packing, the encoder compares the center of the frame with the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. It ranks products by their closest view and keeps the top three distinct products. A clear winner across two recent frames identifies a package for entry tracking. Open checks still block verification. See the [evaluation plan](docs/mobile-plan.md#7-on-device-catalog-matching).
 
-The [iPhone 17 profile results](docs/benchmarks/mobileclip-iphone-2026-12-20.md) measure checklist latency and counting errors on generated frames. Use the [short demo check](apps/mobile/README.md#profile-package-counting) to repeat the six-product trial.
+The [iPhone 17 profile results](docs/benchmarks/mobileclip-iphone-2026-12-20.md) measure recognition on generated frames before the bag check was added. The [short demo check](apps/mobile/README.md#profile-package-counting) now times recognition and a simulated deposit separately.
 
 #### Catalog augmentation benchmark
 
@@ -301,7 +299,7 @@ Cropping product photos out of the menu images is P1. Until then the app shows p
 
 ### Packing mode, landscape
 
-These are design targets. The research build counts detected units. Both builds verify completed orders automatically.
+These are design targets. The app counts confirmed deposits and verifies complete orders when no checks remain.
 
 The camera fills the screen in both orientations. The checklist overlays the lower left corner in landscape and spans the bottom in portrait.
 
@@ -410,10 +408,12 @@ flowchart LR
     Catalog[Local catalog] --> Parser
     Camera -->|Live frames| Match[MobileCLIP research build]
     Catalog -->|Cached views| Match --> Detection[Product detection]
+    Detection -->|Stable recognition| Bag[YOLOE bag and hand check]
+    Bag --> Rim[Single deposit tracker] --> Engine
     Review -->|Save| Catalog
     Parser --> Engine[Pure Dart packing engine]
     Engine --> Session[Riverpod session]
-    Session -->|Detected units and corrections| Engine
+    Session -->|Package identities and corrections| Engine
     Session <--> DB[(Local SQLite)]
     Catalog <--> DB
     Session --> UI[Checklist, alerts and haptics]
@@ -447,20 +447,20 @@ Recorded in the first two hours and extended every time a live run fails. Each c
 | # | Clip | Expected |
 |---|---|---|
 | 1 | Correct order, five distinct products | Five adds, verified only after the fifth |
-| 2 | Wrong drink moved to the bag, then withdrawn | Alert, then cleared. Nothing packed. |
-| 3 | Wrong drink dropped in, then taken out | Alert, add, remove, cleared |
+| 2 | Wrong drink moved to the bag, then withdrawn | Alert until acknowledged. Nothing packed. |
+| 3 | Wrong drink dropped in, then taken out | Alert until removal is confirmed, no credit |
 | 4 | Fries forgotten, packer pauses | Missing reminder for fries |
 | 5 | An item carried across the bag without going in | Nothing packed |
-| 6 | Hands or body block the view for a few seconds | Visibility gap, no verification |
+| 6 | Hands or body block the view for a few seconds | Check during a transfer, no verification |
 | 7 | A second Coca-Cola goes in | Extra alert |
-| 8 | Pack Fanta Orange 0.5 L with its label visible on #1044 | One second pass and one add after the drop |
+| 8 | Pack Fanta Orange 0.5 L with its label visible on #1044 | Two matching label reads and one add after release |
 | 9 | Cover the size or show an unmarked wrapper | Ask for confirmation, no automatic credit or verification |
 | 10 | Offer Fanta 1 L for the 0.5 L line, then withdraw it | Flag the mismatch, no credit for the wrong size |
-| 11 | Offer catalog Sprite on #1044 | Immediate wrong-item warning, no second pass |
+| 11 | Offer catalog Sprite on #1044 | Wrong-item warning on approach |
 | 12 | P1: two cheeseburgers, one after the other | Two adds |
 | 13 | P1: one item in each hand | Two adds |
 
-Use scripted observations for automatic packing rules, including late results, corrections and duplicate confirmations. Use real JPEGs for receipt and menu OCR tests. Check that stable matches count once and that holding or briefly obscuring a label cannot count another unit. Interrupt a read and relaunch the app. Confirm that the saved order, pending checks and packed quantities survive.
+Use scripted observations for automatic packing rules, including late results, corrections and duplicate confirmations. Use real JPEGs for receipt and menu OCR tests. Check that a confirmed transfer counts once and that holding or obscuring a label cannot count a unit. Interrupt a read and relaunch the app. Confirm that the saved order, pending checks and packed quantities survive.
 
 ### Targets
 

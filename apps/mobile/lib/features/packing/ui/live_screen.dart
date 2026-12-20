@@ -108,28 +108,26 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _mode(enabled ? s.active : null);
   }
 
-  void _image(CameraImage image, CameraController camera) {
+  void _image(CameraImage image, CameraController camera) async {
     final s = _session!;
     if (!mounted || !s.running || _dialog || _packing != s.active) {
       return;
     }
     final now = _lastImage = DateTime.now();
     if (s.active) {
-      // Only accepted frames advance the clock. While the encoder is busy,
-      // drop frames without copying them or scheduling a retry.
-      if (s.canMatchPackage &&
+      if (s.canDetect &&
           (_lastPackage == null ||
               now.difference(_lastPackage!).inMilliseconds >= 98)) {
         _lastPackage = now;
-        unawaited(_matchPackage(s, image, camera, now));
+        unawaited(s.analyze(cameraBuffer(image), rotationFor(camera), now));
       }
       return;
     }
-    if (s.reading ||
-        (_sample != null && now.difference(_sample!).inMilliseconds < 245)) {
+    if (_sample != null && now.difference(_sample!).inMilliseconds < 245) {
       return;
     }
     _sample = now;
+    if (s.reading) return;
     final detected = _gate.detected;
     final state = _gate.sample(
       cameraBuffer(image),
@@ -140,22 +138,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       unawaited(s.scan(_receiptPhoto));
     } else if (s.canScan && detected != _gate.detected) {
       setState(() {});
-    }
-  }
-
-  Future<void> _matchPackage(
-    PackingSession session,
-    CameraImage image,
-    CameraController camera,
-    DateTime at,
-  ) async {
-    final token = session.generation;
-    try {
-      await session.cameraPackage(cameraBuffer(image), rotationFor(camera), at);
-    } catch (_) {
-      if (mounted && token == session.generation) {
-        session.pause('Could not process camera pictures. Tap Retry');
-      }
     }
   }
 
@@ -681,7 +663,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                     const SizedBox(width: 8),
                     // Give the action pills a width so they can wrap when
                     // Retry is present on a narrow phone.
-                    Flexible(child: _buttons(actions)),
+                    Flexible(flex: 2, child: _buttons(actions)),
                   ],
                 ),
               ),
@@ -990,7 +972,7 @@ class _Check extends StatelessWidget {
     final gap = d.kind == DiscrepancyKind.visibilityGap;
     final missing = d.kind == DiscrepancyKind.missing;
     final unknown = d.kind == DiscrepancyKind.unknown;
-    return ColoredBox(
+    return Material(
       color: red ? PackColors.wrong : PackColors.missing,
       child: ListView(
         key: ValueKey(d.id),
@@ -1002,7 +984,7 @@ class _Check extends StatelessWidget {
               DiscrepancyKind.extra => 'EXTRA ITEM',
               DiscrepancyKind.missing => 'MISSING ITEM',
               DiscrepancyKind.visibilityGap => 'CHECK THE BAG',
-              DiscrepancyKind.unknown => 'CHECK THE ITEM',
+              DiscrepancyKind.unknown => 'CHECK BAG',
             },
             style: TextStyle(
               color: red ? Colors.white : Colors.black,
@@ -1038,12 +1020,28 @@ class _Check extends StatelessWidget {
               gap
                   ? 'I checked the bag'
                   : red
-                  ? 'Removed from bag'
+                  ? 'Put back or removed'
                   : missing
                   ? 'Keep packing'
                   : 'Nothing added',
             ),
           ),
+          if (missing && session.lines.any((l) => l.packed > 0))
+            ExpansionTile(
+              title: const Text('Remove a packed item'),
+              children: [
+                for (final line in session.lines.where((l) => l.packed > 0))
+                  ListTile(
+                    title: Text(line.label),
+                    subtitle: Text('${line.packed} packed'),
+                    trailing: TextButton.icon(
+                      onPressed: () => session.removeOne(line.lineId),
+                      icon: const Icon(Icons.remove_circle_outline),
+                      label: const Text('Remove one'),
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
     );

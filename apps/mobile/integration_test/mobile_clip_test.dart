@@ -9,9 +9,11 @@ import 'package:packcheck/features/packing/application/providers.dart';
 import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/data/mobile_clip_matcher.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
+import 'package:packcheck/features/packing/domain/engine/packing_engine.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../test/support/bag_scene.dart';
 import '../test/support/package_photo.dart';
 
 FrameBuffer _camera(img.Image query) => FrameBuffer(
@@ -97,11 +99,26 @@ void main() {
           session.references.where((r) => r.crops.isNotEmpty),
           hasLength(size),
         );
-        Future<void> show(FrameBuffer image) =>
-            session.cameraPackage(image, 0, DateTime.now());
+        final frame = _camera(blue);
+        var at = DateTime.now();
+        Future<Recognition?> show(FrameBuffer image) {
+          at = at.add(const Duration(milliseconds: 100));
+          return session.cameraPackage(image, 0, at);
+        }
+
+        Future<void> deposit() async {
+          final match = await show(frame);
+          expect(match?.item.productId, 2);
+          session.observeBag(scene(at, Pose.held), match: match);
+          final before = session.lines.single.packed;
+          for (final pose in [Pose.held, ...entry]) {
+            expect(session.lines.single.packed, before);
+            at = at.add(const Duration(milliseconds: 100));
+            session.observeBag(scene(at, pose));
+          }
+        }
 
         await session.manual('13', {1: 1, 3: 1});
-        final frame = _camera(blue);
         final hits = await session.mobileClip!.shortlist(frame, 0);
         expect(hits, hasLength(3));
         expect(hits.first.id, 2);
@@ -115,7 +132,7 @@ void main() {
         expect((session.view as ChecklistView).caption, 'Not ordered · Blue');
         final variant = _camera(_tea(505)); // Only 500 ml was ordered.
         await show(variant);
-        await show(variant);
+        expect((await show(variant))?.item.productId, isNot(3));
         expect(session.lines.map((l) => l.packed), [0, 0]);
         await session.cancel();
 
@@ -134,18 +151,16 @@ void main() {
         final late = show(frame);
         session.pause('Interrupted');
         session.resume();
-        await late;
-        await show(frame);
+        expect(await late, isNull);
+        expect(await show(frame), isNull);
         expect(session.lines.single.packed, 0);
-        await show(frame);
-        await show(frame);
-        await show(frame);
+        await deposit();
         expect(session.lines.single.packed, 1);
-        await tester.pump(const Duration(milliseconds: 2550));
-        await show(unknown);
-        await show(frame);
+        at = at.add(const Duration(milliseconds: 2550));
+        await session.analyze(unknown, 0, at);
+        expect(await show(frame), isNull);
         expect(session.lines.single.packed, 1);
-        await show(frame);
+        await deposit();
         await session.saved;
         expect(session.view, isA<VerifiedView>());
         expect(

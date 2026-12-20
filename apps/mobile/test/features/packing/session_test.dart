@@ -8,13 +8,64 @@ import 'package:image/image.dart' as img;
 import 'package:packcheck/features/catalog/catalog.dart';
 import 'package:packcheck/features/packing/application/providers.dart';
 import 'package:packcheck/features/packing/application/session.dart';
+import 'package:packcheck/features/packing/data/bag_entry_detector.dart';
 import 'package:packcheck/features/packing/data/capture.dart';
+import 'package:packcheck/features/packing/data/mobile_clip_matcher.dart';
+import 'package:packcheck/features/packing/domain/bag_frame.dart';
+import 'package:packcheck/features/packing/domain/engine/order.dart';
 import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../support/bag_scene.dart';
 import '../../support/mock_ocr.dart';
+import '../../support/package_photo.dart';
+
+class _Matcher extends MobileClipMatcher {
+  int? id = 1;
+  @override
+  bool get ready => true;
+  @override
+  Future<void> prepare(PackingStore store, List<CatalogReference> refs) async {}
+  @override
+  Future<List<ClipHit>> shortlist(FrameBuffer frame, int rotation) async => [
+    if (id != null) (id: id!, score: 1.0),
+  ];
+}
+
+class _ScriptedDetector implements BagEntryDetector {
+  final calls = <DateTime>[];
+  Pose pose = Pose.held;
+
+  @override
+  Future<BagFrame> detect(FrameBuffer frame, int rotation, DateTime at) async {
+    calls.add(at);
+    return scene(at, pose);
+  }
+
+  @override
+  Future<void> close() async {}
+}
+
+class _DelayedDetector implements BagEntryDetector {
+  final prediction = Completer<BagFrame>();
+  final started = Completer<void>();
+  int calls = 0;
+  bool closed = false;
+
+  @override
+  Future<BagFrame> detect(FrameBuffer frame, int rotation, DateTime at) {
+    calls++;
+    started.complete();
+    return prediction.future;
+  }
+
+  @override
+  Future<void> close() async {
+    closed = true;
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -24,8 +75,15 @@ void main() {
   late PackingSession session;
   late List<Cue> cues;
   final jpeg = Uint8List(3);
-  Future<void> start() async {
-    session = PackingSession(store, cues.add);
+  var at = DateTime.now();
+  Future<void> start({BagEntryDetector? detector, _Matcher? matcher}) async {
+    session = PackingSession(
+      store,
+      cues.add,
+      detector: detector,
+      mobileClip: matcher,
+      clock: () => at,
+    );
     await session.load();
   }
 
@@ -36,6 +94,7 @@ void main() {
   }
 
   setUp(() async {
+    at = DateTime.now();
     root = await Directory.systemTemp.createTemp('packing_session');
     store = await PackingStore.open(
       databaseFactoryFfi,
@@ -43,7 +102,7 @@ void main() {
       root,
     );
     await File('${root.path}/burger.jpg')
-        .writeAsBytes(img.encodeJpg(img.Image(width: 32, height: 32)));
+        .writeAsBytes(img.encodeJpg(packagePhoto()));
     await store.saveCatalog('Cafe', [
       Product(name: 'Cheeseburger', photo: 'burger.jpg'),
       Product(name: 'French fries'),
@@ -57,6 +116,150 @@ void main() {
     await store.db.close();
     await root.delete(recursive: true);
   });
+
+  final buffer = FrameBuffer(
+    width: 32,
+    height: 32,
+    format: FrameFormat.bgra8888,
+    planes: [FramePlane(bytes: Uint8List(32 * 32 * 4), bytesPerRow: 128)],
+  );
+
+  Future<void> prime() async {
+    await session.analyze(buffer, 0, at);
+    at = at.add(const Duration(milliseconds: 100));
+  }
+
+  void step(PackingSession s, Pose pose) {
+    at = at.add(const Duration(milliseconds: 100));
+    s.observeBag(scene(at, pose));
+  }
+
+  Future<void> hold() async {
+    await prime();
+    final match = await session.cameraPackage(buffer, 0, at);
+    expect(match, isNotNull);
+    session.observeBag(scene(at, Pose.held), match: match);
+    step(session, Pose.gripped);
+  }
+
+  Future<void> deposit() async {
+    await hold();
+    for (final pose in entry) {
+      step(session, pose);
+    }
+  }
+
+  test('only a confirmed MobileCLIP match starts a bag check', () async {
+    session.dispose();
+    final detector = _ScriptedDetector();
+    final matcher = _Matcher()..id = null;
+    await start(detector: detector, matcher: matcher);
+    await session.manual('gate', {1: 1});
+    await prime();
+    matcher.id = 1;
+    await prime();
+    expect(detector.calls, isEmpty);
+    await prime();
+    expect(detector.calls, [at.subtract(const Duration(milliseconds: 100))]);
+    expect(session.lines.single.packed, 0);
+    matcher.id = null; // The label disappears behind the rim.
+    for (final pose in entry) {
+      detector.pose = pose;
+      await prime();
+    }
+    await session.saved;
+    expect(session.view, isA<VerifiedView>());
+    expect(detector.calls.length, entry.length + 1);
+  });
+
+  test('a manual removal is durable and reopens the line', () async {
+    session.dispose();
+    await start(matcher: _Matcher());
+    await session.manual('undo', {1: 1, 2: 1});
+    await deposit();
+    session.finish();
+    session.removeOne(1);
+    await session.saved;
+    session.dispose();
+    await start(matcher: _Matcher());
+    expect(session.lines.first.packed, 0);
+    expect(session.checks.single.kind, DiscrepancyKind.missing);
+    session.correct(session.checks.single.id);
+    await deposit();
+    expect(session.lines.first.packed, 1);
+    expect(session.checks, isEmpty);
+  });
+
+  test(
+    'detector failure disables counting, manual Review still verifies',
+    () async {
+      session.dispose();
+      final detector = _DelayedDetector();
+      await start(detector: detector, matcher: _Matcher());
+      await session.manual('model-error', {1: 1});
+      await prime();
+      final result = session.analyze(buffer, 0, at);
+      await detector.started.future;
+      await session.analyze(buffer, 0, at);
+      expect(detector.calls, 1);
+      detector.prediction.completeError(StateError('Model unavailable'));
+      await result;
+      expect(session.canDetect, isFalse);
+      expect(session.manualOnly, isTrue);
+      expect((session.view as ChecklistView).caption, contains('Review'));
+      await prime();
+      expect(session.lines.single.packed, 0);
+      session.finish();
+      session.correct(session.checks.single.id, lineId: 1);
+      await session.saved;
+      expect(session.view, isA<VerifiedView>());
+    },
+  );
+
+  test('late model results cannot affect another order', () async {
+    session.dispose();
+    final detector = _DelayedDetector();
+    await start(detector: detector, matcher: _Matcher());
+    await session.manual('first', {1: 1});
+    await prime();
+    final prediction = session.analyze(buffer, 0, at);
+    await detector.started.future;
+    await session.cancel();
+    await session.manual('next', {1: 1});
+    detector.prediction.complete(scene(at, Pose.near));
+    await prediction;
+    step(session, Pose.empty);
+    expect(session.checks, isEmpty);
+    expect(session.canDetect, isTrue);
+    expect(session.lines.single.packed, 0);
+  });
+
+  test(
+    'tracking loss and restart both preserve unresolved transfers',
+    () async {
+      session.dispose();
+      await start(matcher: _Matcher());
+      await session.manual('interrupted', {1: 1});
+      await hold();
+      step(session, Pose.near);
+      await session.saved;
+      expect((await store.orders(active: true)).single.uncertain, isTrue);
+      session.dispose();
+      await start(matcher: _Matcher());
+      expect(session.checks.single.kind, DiscrepancyKind.unknown);
+      session.correct(session.checks.single.id);
+      await hold();
+      step(session, Pose.near);
+      step(session, Pose.blocked);
+      expect(session.checks.single.kind, DiscrepancyKind.unknown);
+      expect(session.lines.single.packed, 0);
+      await session.saved;
+      session.dispose();
+      await start(matcher: _Matcher());
+      expect(session.checks.single.kind, DiscrepancyKind.unknown);
+      expect(session.lines.single.packed, 0);
+    },
+  );
 
   test('packing events trigger only haptics on the platform channel', () async {
     final messenger =
@@ -95,7 +298,7 @@ void main() {
 
   test('without a model only Review can count a unit', () async {
     await session.manual('100', {1: 1});
-    expect(session.canMatchPackage, isFalse);
+    expect(session.canDetect, isFalse);
     expect(session.packingStatus, 'Manual review');
     expect((session.view as ChecklistView).caption, contains('Review'));
     session.finish();
@@ -127,7 +330,7 @@ void main() {
         reads++;
         return boxes(receipt);
       });
-      expect(session.canMatchPackage, isFalse);
+      expect(session.canDetect, isFalse);
       await Future.wait([
         session.scan(() async => jpeg),
         session.scan(() async => jpeg),
@@ -182,7 +385,7 @@ void main() {
       await start();
       expect(warning(), '2 of 3 items read · Check receipt');
       expect(session.lines.single.packed, 1);
-      expect(session.canMatchPackage, isFalse);
+      expect(session.canDetect, isFalse);
       expect(session.lines.single.packed, 1);
       session.finish();
       session.correct(session.checks.single.id, lineId: 1);
@@ -213,7 +416,7 @@ void main() {
       session.dispose();
       await start();
       expect(session.lines.map((e) => e.packed), [1, 0]);
-      expect((session.view as ChecklistView).caption, 'Order resumed');
+      expect((session.view as ChecklistView).caption, 'Check bag');
       expect(cues, [Cue.warning, Cue.warning, Cue.added]);
       expect(session.checks.single.message, contains('Fanta Orange 1 L'));
       confirm();

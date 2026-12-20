@@ -46,9 +46,10 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 
 - Use **Review** for all items in ordinary builds. In research builds, show **Preparing MobileCLIP** while indexing and warming up, **MobileCLIP · Auto-count** when eligible, and **Manual review** if initialization or inference fails or no remaining line has a usable photo.
 - Process the first fresh camera frame at least 98 ms after the previous sample when the encoder is free. Compare the central 60% square against all photographed products. Both matches must be fresh and less than 700 ms apart. Require a cosine score of at least 0.71 and a lead of at least 0.06.
-- Count one unit of an unfinished line per appearance, including hidden lines. Allow another unit after 2.5 seconds out of view. A camera stall alone cannot rearm it.
+- A stable match starts the [offline detector](../apps/mobile/README.md#offline-bag-entry-prototype) on that capture. YOLOE checks the bag and hand only during the transfer. One tracker follows the recognized crop behind the front fold. A confirmed release advances the line, including hidden lines. Identical units require at least 2.5 seconds of clear camera observations and a new transfer.
+- Stop tracking after release. Confirm wrong or extra items after putting them back. Reverse a count before verification with **Review → Remove a packed item → Remove one**.
 - Save counts and open checks locally. Discard stale results after interruptions, corrections and order changes. **Review** remains available for missed items and camera failures. Check the bag after a long interruption.
-- Verify automatically once all quantities are complete and no checks remain. The [packing engine](../README.md#the-rules) also supports scripted hand and bag observations. The camera cannot detect bag entry.
+- Verify automatically once all quantities are complete and no checks or transfers remain. Live and simulated observations use the same [packing rules](../README.md#the-rules).
 
 ### Off-catalog items and corrections
 
@@ -103,7 +104,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 - [ ] On #1044 the off-catalog Fanta stays uncounted until confirmed in **Review**.
 - [ ] Two off-catalog sizes remain distinct after restart. Confirming one updates only its row. “Nothing added” leaves counts unchanged.
 - [ ] Concurrent scans, retries and app restarts never duplicate orders or ticks. Removing and presenting the receipt again after verification creates a new order.
-- [ ] One appearance counts once with MobileCLIP. Progress includes hidden rows. A missing item or unresolved check blocks verification.
+- [ ] One confirmed deposit counts once after MobileCLIP recognition. Progress includes hidden rows. A missing item or unresolved check blocks verification.
 - [ ] A recognized catalog product absent from the order can show a warning without changing the count.
 - [ ] After verification, leaving the old receipt in view starts nothing. A new receipt starts the next order in the same session.
 - [ ] Camera interruption preserves local counts. Stale and failed reads cannot cause false verification.
@@ -113,7 +114,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 ## 7. On-device catalog matching
 
-The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) indexes nine views per new photo after catalog save, using the center crop, four zooms and four rotations. When packing opens, it fills gaps in the cache and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames counts one unit of a matching unfinished line.
+The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) indexes nine views per new photo after catalog save, using the center crop, four zooms and four rotations. When packing opens, it fills gaps in the cache and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames identifies the package for bag entry verification.
 
 ### Further index experiments
 

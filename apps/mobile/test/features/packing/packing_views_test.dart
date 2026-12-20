@@ -15,6 +15,7 @@ import 'package:packcheck/features/packing/ui/live_screen.dart';
 import 'package:packcheck/features/packing/ui/packing_parts.dart';
 import 'package:packcheck/features/packing/ui/status_screen.dart';
 
+import '../../support/bag_scene.dart';
 import '../../support/mock_ocr.dart';
 
 class _Matcher extends MobileClipMatcher {
@@ -124,6 +125,49 @@ void main() {
 
     expect(find.text('Scan receipt'), findsOneWidget);
     expect(find.byKey(const Key('scan-panel')), findsOneWidget);
+  });
+
+  testWidgets('Review can remove a packed unit before verification', (
+    tester,
+  ) async {
+    _useLandscapePhone(tester, size: const Size(393, 852));
+    const wake =
+        'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+    tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+      wake,
+      (_) async => const StandardMessageCodec().encodeMessage([]),
+    );
+    final store = _Store();
+    final session = PackingSession(store, (_) {})..ready = true;
+    mockOcr((_) async => boxes(['1 x Burger', '1 x Fries']));
+    await session.scan(() async => Uint8List(1));
+    session.pause('Camera unavailable');
+    session.finish();
+    session.correct(
+      session.checks.first.id,
+      lineId: session.lines.first.lineId,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          storeProvider.overrideWith((_) async => store),
+          sessionProvider.overrideWith((_) => session),
+        ],
+        child: const MaterialApp(home: LiveScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove a packed item'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 packed'), findsOneWidget);
+    await tester.tap(find.text('Remove one'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove one'), findsNothing);
+    expect(session.lines.first.packed, 0);
+    await tester.tap(find.text('Keep packing'));
+    await tester.pumpAndSettle();
+    expect(_progressText(tester), '0/2 packed');
+    await tester.pumpWidget(const SizedBox());
   });
 
   group('receipt frame', () {
@@ -256,9 +300,15 @@ void main() {
           format: FrameFormat.bgra8888,
           planes: [],
         );
-        for (var i = 0; i < 2; i++) {
-          at = at.add(const Duration(milliseconds: 500));
-          await session.cameraPackage(image, 0, at);
+        for (final pose
+            in label.isEmpty
+                ? [Pose.empty]
+                : [Pose.held, Pose.held, ...entry]) {
+          at = at.add(const Duration(milliseconds: 100));
+          final match = pose == Pose.held
+              ? await session.cameraPackage(image, 0, at)
+              : null;
+          session.observeBag(scene(at, pose), match: match);
         }
         if (session.active) session.pause('Camera unavailable');
       }

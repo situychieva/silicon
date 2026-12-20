@@ -1,0 +1,5 @@
+yoloe_26n_bag_v2.onnx is a modified Ultralytics YOLOE-26n-Seg model (AGPL-3.0).
+Source and weights: https://github.com/ultralytics/ultralytics/tree/v8.4.250
+https://github.com/ultralytics/assets/releases/download/v8.4.0/yoloe-26n-seg.pt
+PackCheck fixes two text prompts and adds ONNX input and mask processing.
+See tool/export_bag.py for the source of the changes and YOLOE-LICENSE for terms.

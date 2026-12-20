@@ -1,10 +1,12 @@
 # MobileCLIP package counting on iPhone 17
 
+> These measurements were taken before the bag-entry check was integrated. The measured build counted immediately after two matching frames. The current app requires a confirmed deposit and reports recognition and simulated count latency separately. The times below exclude the deposit.
+
 **The optimized build met both latency goals on generated frames in all three catalog sizes.** With 100 products, median time to update the checklist fell from 876 to 179 ms and p95 from 1,082 to 221 ms. Removing color matching and live package OCR alone left sampling near two frames per second. The optimized build sampled about ten times per second.
 
 On 20 December 2026 we ran the [profile harness](../../apps/mobile/README.md#profile-package-counting) on one iPhone 17 with iOS 27.2.1 and Flutter 3.50.3. The app received generated 720 × 1280 BGRA frames at 30 fps through the live screen. The device ran the actual MobileCLIP-S0 model and checklist. Camera capture, autofocus, human positioning, model preparation and initial indexing are outside the latency measurement.
 
-Use `--dart-define=CLIP_FULL=true` for this comparison. The default demo check runs five presentations with six products. On this phone the wireless Flutter driver could not attach, so we launched the profile entry point under a separate app identifier and collected its timing output from an app-local file using Xcode device tools.
+To reproduce the original counting behavior, use the harness at commit `305e7fc` with `--dart-define=CLIP_FULL=true`. The default demo check runs five presentations with six products. On this phone the wireless Flutter driver could not attach, so we launched the profile entry point under a separate app identifier and collected its timing output from an app-local file using Xcode device tools.
 
 ## Results
 

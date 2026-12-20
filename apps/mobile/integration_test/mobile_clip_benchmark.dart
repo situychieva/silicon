@@ -12,13 +12,35 @@ import 'package:material_ui/material_ui.dart';
 import 'package:packcheck/features/catalog/catalog.dart';
 import 'package:packcheck/features/packing/application/providers.dart';
 import 'package:packcheck/features/packing/application/session.dart';
+import 'package:packcheck/features/packing/data/bag_entry_detector.dart';
+import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/data/mobile_clip_matcher.dart';
+import 'package:packcheck/features/packing/domain/bag_frame.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:packcheck/features/packing/ui/live_screen.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../test/support/bag_scene.dart';
 import '../test/support/package_photo.dart';
 import 'test_camera.dart';
+
+// Keep transfer timing reproducible. Exercise the live recognition and
+// counting code, supplying only the bag detector's observations.
+class _DemoBag implements BagEntryDetector {
+  Iterator<Pose>? _poses;
+
+  void deposit() => _poses = entry.iterator;
+
+  @override
+  Future<BagFrame> detect(FrameBuffer frame, int rotation, DateTime at) async {
+    final poses = _poses;
+    if (poses != null && poses.moveNext()) return scene(at, poses.current);
+    return scene(at, Pose.held);
+  }
+
+  @override
+  Future<void> close() async {}
+}
 
 CameraImageData _frame(img.Image photo) {
   final image = img.Image(width: 720, height: 1280);
@@ -85,7 +107,13 @@ void main() {
         await camera.frames.close();
       });
       final matcher = MobileClipMatcher();
-      final session = PackingSession(store, (_) {}, mobileClip: matcher);
+      final bag = _DemoBag();
+      final session = PackingSession(
+        store,
+        (_) {},
+        mobileClip: matcher,
+        detector: bag,
+      );
       await session.load();
       final soak = Duration(minutes: size == 100 ? minutes : 0);
       // Keep one order open for the entire run, including the last unit.
@@ -110,6 +138,7 @@ void main() {
       final target = _frame(red), other = _frame(blue);
       var current = other;
       final prep = <int>[], encode = <int>[], rank = <int>[], latency = <int>[];
+      final detection = <int>[];
       matcher.onSample = (a, b, c) {
         prep.add(a);
         encode.add(b);
@@ -130,6 +159,16 @@ void main() {
           expect(session.lines.last.packed, 0);
           final start = clock.elapsedMicroseconds;
           current = target;
+          final detected = find.text('Product detected · Target');
+          while (detected.evaluate().isEmpty &&
+              clock.elapsedMicroseconds - start < 3000000) {
+            await Future<void>.delayed(const Duration(milliseconds: 8));
+          }
+          detection.add(clock.elapsedMicroseconds - start);
+          expect(detected, findsOneWidget);
+          expect(session.lines.first.packed, i);
+          bag.deposit();
+          current = other;
           final count = find.text('${i + 1}/$quantity');
           while (count.evaluate().isEmpty &&
               clock.elapsedMicroseconds - start < 3000000) {
@@ -137,8 +176,6 @@ void main() {
           }
           latency.add(clock.elapsedMicroseconds - start);
           expect(count, findsOneWidget);
-          await Future<void>.delayed(const Duration(milliseconds: 450));
-          current = other;
           expect(session.lines.first.packed, i + 1);
           expect(session.lines.last.packed, 0);
           if (latency.length == trials ||
@@ -152,13 +189,15 @@ void main() {
               'inference': _stats(encode),
               'ranking': _stats(rank),
               'samples_per_second': prep.length * 1e6 / (elapsed - windowStart),
-              'presentation_to_checklist': _stats(latency),
+              'presentation_to_detection': _stats(detection),
+              'presentation_to_simulated_count': _stats(latency),
             };
             debugPrint('MobileCLIP $key: ${report[key]}');
             windowStart = elapsed;
             prep.clear();
             encode.clear();
             rank.clear();
+            detection.clear();
             latency.clear();
           }
         }

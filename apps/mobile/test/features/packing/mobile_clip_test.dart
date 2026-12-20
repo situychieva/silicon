@@ -11,9 +11,11 @@ import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/data/mobile_clip_encoder.dart';
 import 'package:packcheck/features/packing/data/mobile_clip_matcher.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
+import 'package:packcheck/features/packing/domain/engine/packing_engine.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../support/bag_scene.dart';
 import '../../support/package_photo.dart';
 
 FrameBuffer _camera(img.Image image) => FrameBuffer(
@@ -283,6 +285,16 @@ void main() {
       session.removeListener(listener);
     }
 
+    void deposit(PackingSession session, Recognition? match) {
+      expect(match, isNotNull);
+      var at = match!.at;
+      session.observeBag(scene(at, Pose.held), match: match);
+      for (final pose in entry) {
+        at = at.add(const Duration(milliseconds: 100));
+        session.observeBag(scene(at, pose));
+      }
+    }
+
     test('drops busy and interrupted frames, then offers Review on inference failure', () async {
       final encoder = _Encoder();
       final clip = MobileClipMatcher(open: () async => encoder);
@@ -290,23 +302,24 @@ void main() {
       addTearDown(session.dispose);
       await loadReady(session);
       await session.manual('1', {7: 2});
-      Future<void> show() => session.cameraPackage(frame, 0, DateTime.now());
+      Future<Recognition?> show() =>
+          session.cameraPackage(frame, 0, DateTime.now());
       await show();
       final pending = Completer<Float32List>();
       encoder.query = () => pending.future;
       final later = show();
-      expect(session.canMatchPackage, isFalse);
+      expect(session.canDetect, isFalse);
       final calls = encoder.calls;
       await show();
       expect(encoder.calls, calls);
       session.pause('Interrupted');
       session.resume();
-      expect(session.canMatchPackage, isFalse);
+      expect(session.canDetect, isFalse);
       pending.complete(Float32List(clipDimensions)..[0] = 1);
       await later;
-      await show();
+      expect(await show(), isNull);
       expect(session.lines.single.packed, 0);
-      await show();
+      deposit(session, await show());
       expect(session.lines.single.packed, 1);
 
       encoder.query = () async => throw StateError('Inference failed');
@@ -318,7 +331,7 @@ void main() {
       await show();
       expect(session.lines.single.packed, 1);
       expect(session.packingStatus, 'Manual review');
-      expect(session.canMatchPackage, isFalse);
+      expect(session.canDetect, isFalse);
       session.finish();
       session.correct(session.checks.single.id, lineId: 1);
       await session.saved;
@@ -342,12 +355,13 @@ void main() {
       await session.load();
       await session.manual('1', {9: 1, 7: 1});
       expect(session.packingStatus, 'Preparing MobileCLIP');
-      expect(session.canMatchPackage, isFalse);
+      expect(session.canDetect, isFalse);
       await session.cameraPackage(frame, 0, DateTime.now());
       warm.complete();
       await ready.future;
       expect(session.packingStatus, 'MobileCLIP · Auto-count');
-      Future<void> show() => session.cameraPackage(frame, 0, DateTime.now());
+      Future<Recognition?> show() =>
+          session.cameraPackage(frame, 0, DateTime.now());
       await show();
       expect(session.lines.last.packed, 0);
       final late = show();
@@ -356,12 +370,12 @@ void main() {
         session.correct(d.id);
       }
       await late;
-      await show();
+      expect(await show(), isNull);
       expect(session.lines.last.packed, 0);
-      await show();
+      deposit(session, await show());
       expect(session.lines.map((l) => l.packed), [0, 1]);
       expect(session.packingStatus, 'Manual review');
-      expect(session.canMatchPackage, isFalse);
+      expect(session.canDetect, isFalse);
       session.finish();
       session.correct(session.checks.single.id, lineId: 1);
       await session.saved;
@@ -421,7 +435,8 @@ void main() {
       addTearDown(session.dispose);
       await loadReady(session);
       await session.manual('1', {7: 1});
-      Future<void> show() => session.cameraPackage(frame, 0, DateTime.now());
+      Future<Recognition?> show() =>
+          session.cameraPackage(frame, 0, DateTime.now());
       await show();
       final started = Completer<void>();
       final result = Completer<Float32List>();
@@ -433,14 +448,14 @@ void main() {
       await started.future;
       await session.cancel();
       await session.manual('2', {7: 1});
-      expect(session.canMatchPackage, isFalse);
+      expect(session.canDetect, isFalse);
       await show();
       result.complete(Float32List(clipDimensions)..[0] = 1);
       await pending;
       encoder.query = null;
-      await show();
+      expect(await show(), isNull);
       expect(session.lines.single.packed, 0);
-      await show();
+      deposit(session, await show());
       await session.saved;
       expect(session.view, isA<VerifiedView>());
       expect(
@@ -457,7 +472,7 @@ void main() {
       await loadReady(session);
       await session.manual('1', {7: 2});
       final now = DateTime.now();
-      Future<void> show(int ms, {int index = 0}) {
+      Future<Recognition?> show(int ms, {int index = 0}) {
         encoder.query = () async => Float32List(clipDimensions)..[index] = 1;
         return session.cameraPackage(
           frame,
@@ -469,20 +484,23 @@ void main() {
       await show(0);
       await show(0);
       await show(-700);
-      await show(700);
+      expect(await show(700), isNull);
       expect(session.lines.single.packed, 0);
-      await show(800);
+      deposit(session, await show(800));
       expect(session.lines.single.packed, 1);
-      await show(900);
-      await show(1000);
-      await show(3300, index: 1); // Tied variants, too brief to unlock.
-      await show(3400);
-      await show(3500);
+      Future<void> idle(int ms, int index) {
+        encoder.query = () async => Float32List(clipDimensions)..[index] = 1;
+        return session.analyze(frame, 0, now.add(Duration(milliseconds: ms)));
+      }
+
+      await idle(1700, 0);
+      await idle(3300, 1); // Tied variants, too brief to unlock.
+      await idle(3400, 0);
       expect(session.lines.single.packed, 1);
-      await show(6000, index: 2); // Unknown.
-      await show(6100);
+      await idle(6000, 2); // Unknown.
+      expect(await show(6100), isNull);
       expect(session.lines.single.packed, 1);
-      await show(6200);
+      deposit(session, await show(6200));
       await session.saved;
       expect(session.view, isA<VerifiedView>());
       expect(
