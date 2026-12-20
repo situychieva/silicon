@@ -3,6 +3,5 @@
 LICENSE
 NOTICE
 
-# Offline detectors, built by tool/export_bag.py
+# Offline packing detector, built by tool/export_bag.py
 !yoloe_26n_bag_v2.onnx
-!yoloe_26n_catalog_v1.onnx

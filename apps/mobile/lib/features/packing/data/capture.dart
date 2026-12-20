@@ -196,8 +196,7 @@ class PhoneCamera {
   Future<void> _queue = Future.value();
   bool _closed = false;
 
-  // CameraController.dispose does not cancel its frame subscription. A
-  // rotation can be interrupted before the normal five-second stop.
+  // CameraController.dispose does not cancel its frame subscription.
   static Future<void> _release(CameraController? controller) async {
     if (controller == null) return;
     if (controller.value.isStreamingImages) {

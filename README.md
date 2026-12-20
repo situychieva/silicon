@@ -289,7 +289,7 @@ Target for a small menu: from the first screenshot to a saved catalog in under t
 
 Menu photos do not identify packaged food. A plated cheeseburger looks nothing like a wrapped one. Collect at least one packaging photo per unbranded catalog item and flag any missing photos for review. A bottle without a reference requires **Review**. An unmarked wrapper requires a packer check.
 
-For [local matching](#on-device-catalog-matching), photograph each variant against a plain background with the name, size and flavor visible. When adding a product, choose [**Rotate 5s**](apps/mobile/README.md#packaging-photos) and turn the package once to capture up to ten photos. Retake a photo if glare or fingers hide the distinguishing mark.
+For [local matching](#on-device-catalog-matching), photograph each variant against a plain background with the name, size and flavor visible. Add [up to three angles](apps/mobile/README.md#packaging-photos) one at a time and check each automatic crop. Retake a photo if glare or fingers hide the distinguishing mark.
 
 In the demo the presenter photographs one item live. The rest are done beforehand.
 
