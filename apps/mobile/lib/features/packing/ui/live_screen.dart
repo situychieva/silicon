@@ -20,6 +20,7 @@ import '../data/packing_store.dart';
 import '../domain/engine/order.dart';
 import '../domain/packing_view.dart';
 import 'checklist_screen.dart';
+import 'manual_order_dialog.dart';
 import 'packing_parts.dart';
 import 'status_screen.dart';
 
@@ -194,7 +195,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _mode(null);
     final result = await showDialog<(String, Map<int, int>)>(
       context: context,
-      builder: (_) => _Manual(products: s.catalog.values.toList()),
+      builder: (_) => ManualOrderDialog(products: s.catalog.values.toList()),
     );
     if (!mounted) return;
     if (result != null) await s.manual(result.$1, result.$2);
@@ -752,7 +753,9 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                   children: [
                     Expanded(child: _statusRow(close, status)),
                     const SizedBox(width: 8),
-                    _buttons(actions),
+                    // Give the action pills a width so they can wrap when
+                    // Retry or Select photos is present on a narrow phone.
+                    Flexible(flex: 2, child: _buttons(actions)),
                   ],
                 ),
               ),
@@ -1129,68 +1132,4 @@ class _Check extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Manual extends StatefulWidget {
-  const _Manual({required this.products});
-  final List<CatalogProduct> products;
-  @override
-  State<_Manual> createState() => _ManualState();
-}
-
-class _ManualState extends State<_Manual> {
-  String number = '';
-  final counts = <int, int>{};
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    insetPadding: const EdgeInsets.all(8),
-    contentPadding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-    content: SizedBox(
-      width: 500,
-      height: 300,
-      child: ListView(
-        children: [
-          TextField(
-            decoration: const InputDecoration(labelText: 'Order number'),
-            onChanged: (v) => setState(() => number = v.trim()),
-          ),
-          for (final p in widget.products)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(p.label),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    onPressed: (counts[p.id] ?? 0) == 0
-                        ? null
-                        : () =>
-                              setState(() => counts[p.id] = counts[p.id]! - 1),
-                    icon: const Icon(Icons.remove),
-                  ),
-                  Text('${counts[p.id] ?? 0}'),
-                  IconButton(
-                    onPressed: () =>
-                        setState(() => counts[p.id] = (counts[p.id] ?? 0) + 1),
-                    icon: const Icon(Icons.add),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      TextButton(
-        onPressed: number.isEmpty || !counts.values.any((q) => q > 0)
-            ? null
-            : () => Navigator.pop(context, (number, counts)),
-        child: const Text('Start order'),
-      ),
-    ],
-  );
 }

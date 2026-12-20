@@ -4,6 +4,10 @@ import 'package:image/image.dart' as img;
 
 import '../packing/domain/engine/order.dart';
 
+/// Paths relative to the app's support directory. Before registration,
+/// a single file served as both the original and the recognition reference.
+typedef PackagePhoto = ({String original, String crop});
+
 class Product {
   Product({
     this.id,
@@ -11,12 +15,15 @@ class Product {
     this.variant,
     this.category,
     this.price,
-    this.photo,
+    String? photo,
+    List<PackagePhoto>? photos,
     this.review,
-  });
+  }) : photos = photos ?? [if (photo != null) (original: photo, crop: photo)];
   int? id;
   String name;
-  String? variant, category, photo, review;
+  String? variant, category, review;
+  List<PackagePhoto> photos;
+  String? get photo => photos.firstOrNull?.original;
   num? price;
 
   String get key => '${name.trim()}|${variant?.trim() ?? ''}'
@@ -32,13 +39,16 @@ class Product {
     'price': price,
     'photo': photo,
   };
-  Product.fromRow(Map<String, Object?> r)
-    : id = r['id'] as int?,
-      name = r['name'] as String,
-      variant = r['variant'] as String?,
-      category = r['category'] as String?,
-      price = r['price'] as num?,
-      photo = r['photo'] as String?;
+  Product.fromRow(Map<String, Object?> r, {List<PackagePhoto>? photos})
+    : this(
+        id: r['id'] as int?,
+        name: r['name'] as String,
+        variant: r['variant'] as String?,
+        category: r['category'] as String?,
+        price: r['price'] as num?,
+        photo: r['photo'] as String?,
+        photos: photos,
+      );
 }
 
 class MenuDraft {

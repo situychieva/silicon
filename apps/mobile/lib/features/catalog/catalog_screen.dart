@@ -10,6 +10,7 @@ import '../vision/data/local_ocr.dart';
 import 'add_product_dialog.dart';
 import 'catalog.dart';
 import 'local_menu_reader.dart';
+import 'package_registration.dart';
 
 class CatalogScreen extends ConsumerStatefulWidget {
   const CatalogScreen({super.key});
@@ -22,7 +23,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
   final _picker = ImagePicker();
   final _pages = <Uint8List>[];
   final _items = <Product>[];
-  final _pending = <String, XFile>{};
+  final _pending = <PackagePhoto, PendingPhoto>{};
   PackingStore? _store;
   bool _busy = false;
   String? _error;
@@ -110,24 +111,60 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
         'Remove duplicate names with the same variant.',
       );
     }
-    for (final p in _items) {
-      final file = _pending[p.photo];
-      if (file != null) await file.saveTo('${_store!.root.path}/${p.photo}');
-    }
-    await _store!.saveCatalog(_name.text, _items);
+    await _store!.saveCatalog(_name.text, _items, pending: _pending);
     if (mounted) Navigator.pop(context);
   });
 
-  Future<void> _add() async {
-    final result = await showDialog<NewProduct>(
+  Future<void> _package([Product? product]) async {
+    final picked = <PackagePhoto, PendingPhoto>{};
+    Future<PackagePhoto> register(File original) async {
+      final jpeg = await compute(
+        registerPackagePhoto,
+        await original.readAsBytes(),
+      );
+      final id = DateTime.now().microsecondsSinceEpoch;
+      final photo = (original: 'package-$id.jpg', crop: 'crop-$id.jpg');
+      picked[photo] = (original: original, crop: jpeg);
+      return photo;
+    }
+
+    final result = await showDialog<ProductDraft>(
       context: context,
-      builder: (_) =>
-          AddProductDialog(pickPhoto: _pickPackage, actionLabel: 'Apply'),
+      builder: (_) => AddProductDialog(
+        product: product,
+        pickPhoto: (source) async {
+          final file = await _picker.pickImage(
+            source: source,
+            maxWidth: 1920,
+            maxHeight: 1920,
+            imageQuality: 95,
+            requestFullMetadata: false,
+          );
+          if (file == null) return null;
+          return register(File(file.path));
+        },
+        cropExisting: (photo) =>
+            register(File('${_store!.root.path}/${photo.original}')),
+        imageFor: (photo) => picked.containsKey(photo)
+            ? MemoryImage(picked[photo]!.crop)
+            : _imageFor(photo),
+      ),
     );
     if (!mounted || result == null) return;
     setState(() {
-      _items.add(Product(name: result.name, photo: _stagePhoto(result.photo)));
+      if (product == null) {
+        _items.add(Product(name: result.name, photos: result.photos));
+      } else {
+        product.photos = result.photos;
+      }
+      _pending.addAll(picked);
+      _prunePhotos();
     });
+  }
+
+  void _prunePhotos() {
+    final used = _items.expand((item) => item.photos).toSet();
+    _pending.removeWhere((photo, _) => !used.contains(photo));
   }
 
   Future<void> _edit(Product item) async {
@@ -139,29 +176,15 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
     setState(() => _items[_items.indexOf(item)] = edited);
   }
 
-  Future<XFile?> _pickPackage(ImageSource source) => _picker.pickImage(
-    source: source,
-    imageQuality: 95,
-    requestFullMetadata: false,
-  );
-
-  String _stagePhoto(XFile file) {
-    final path = 'package-${DateTime.now().microsecondsSinceEpoch}.jpg';
-    _pending[path] = file;
-    return path;
+  ImageProvider _imageFor(PackagePhoto photo) {
+    final pending = _pending[photo];
+    if (pending != null) return MemoryImage(pending.crop);
+    return FileImage(File('${_store!.root.path}/${photo.crop}'));
   }
 
-  Future<void> _package(Product p) => _run(() async {
-    final file = await _pickPackage(ImageSource.camera);
-    if (file != null) p.photo = _stagePhoto(file);
-  });
-
   Widget _thumb(Product p) {
-    final path = p.photo;
-    if (path == null) return const Icon(Icons.add_a_photo_outlined);
-    final provider = FileImage(
-      File(_pending[path]?.path ?? '${_store!.root.path}/$path'),
-    );
+    if (p.photos.isEmpty) return const Icon(Icons.add_a_photo_outlined);
+    final provider = _imageFor(p.photos.first);
     return Image(
       image: ResizeImage(provider, width: 120),
       width: 44,
@@ -286,7 +309,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                         ),
                       ),
                       TextButton.icon(
-                        onPressed: _add,
+                        onPressed: _package,
                         icon: const Icon(Icons.add),
                         label: const Text('Add'),
                       ),
@@ -295,7 +318,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                   Text(
                     _items.isEmpty
                         ? 'Add your first product with a name and a clear packaging photo.'
-                        : 'Tap a product to edit it. Tap its camera or photo to take a new packaging photo.',
+                        : 'Tap a product to edit it. Tap its camera or photo to add up to three views of the packaging.',
                   ),
                   for (final group in groups.entries) ...[
                     if (groups.length > 1 || group.key != 'Other')
@@ -312,7 +335,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                         onTap: () => _edit(p),
                         leading: IconButton(
                           onPressed: () => _package(p),
-                          tooltip: 'Photograph packaging',
+                          tooltip: 'Manage packaging photos',
                           icon: _thumb(p),
                         ),
                         title: Text([p.name, ?p.variant].join(' ')),
@@ -320,7 +343,9 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                           [
                             if (p.price != null) '${p.price}',
                             ?p.review,
-                            if (p.photo == null) 'No packaging photo',
+                            if (p.photos.isEmpty) 'No packaging photo',
+                            if (p.photos.length > 1 && p.review == null)
+                              '${p.photos.length} photos',
                           ].join(' · '),
                           style: p.review == null
                               ? null
@@ -331,7 +356,10 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                         trailing: IconButton(
                           tooltip: 'Remove product',
                           icon: const Icon(Icons.remove_circle_outline),
-                          onPressed: () => setState(() => _items.remove(p)),
+                          onPressed: () => setState(() {
+                            _items.remove(p);
+                            _prunePhotos();
+                          }),
                         ),
                       ),
                   ],
@@ -354,7 +382,10 @@ class _Editor extends StatefulWidget {
 
 class _EditorState extends State<_Editor> {
   final _form = GlobalKey<FormState>();
-  late final draft = Product.fromRow(widget.product.toRow());
+  late final draft = Product.fromRow(
+    widget.product.toRow(),
+    photos: widget.product.photos,
+  );
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Review product'),
