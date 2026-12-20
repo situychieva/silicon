@@ -81,6 +81,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   void _mode(bool? next) {
     if (_packing == next) return;
     _packing = next;
+    _gate.reset();
     _lastImage = null;
     _sample = null;
     _lastPackage = null;
@@ -133,10 +134,16 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _sample = now;
     if (!s.active) {
       if (s.reading) return;
-      final state = _gate.sample(cameraBuffer(image));
+      final detected = _gate.detected;
+      final state = _gate.sample(
+        cameraBuffer(image),
+        rotation: rotationFor(camera),
+      );
       if (state == PaperState.absent) s.removed();
       if (state == PaperState.steady && s.canScan) {
         unawaited(s.scan(_receiptPhoto));
+      } else if (s.canScan && detected != _gate.detected) {
+        setState(() {});
       }
       return;
     }
@@ -230,8 +237,10 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<Uint8List> _receiptPhoto() async =>
-      compute(encodeReceipt, (await _camera.still(), _gate.region));
+  Future<Uint8List> _receiptPhoto() async {
+    final guide = _gate.region;
+    return compute(encodeReceipt, (await _camera.still(), guide));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -434,8 +443,9 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   ) {
     final reading = s?.reading == true;
     final paused = s?.problem != null;
-    final failed = s?.scanError != null || paused;
     final canCapture = s != null && s.canScan;
+    final detected = canCapture && _gate.detected;
+    final failed = paused || (!detected && s?.scanError != null);
     final (title, hint) = paused
         ? ('Paused', '${s!.problem!}.')
         : reading
@@ -443,23 +453,19 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         : failed
         ? (
             "Couldn't use this receipt",
-            '${s!.scanError}.\nTake it away and try again, or tap Manual order.',
-          )
-        : s?.catalog.isEmpty == true
-        ? (
-            'No products yet',
-            'Add products in Restaurant & menu first, so receipt items can be '
-                'matched and recognized while packing.',
+            '${s!.scanError}.\nReposition it to scan again.',
           )
         : s?.waitForRemoval == true
         ? ('Next receipt', 'Take the previous receipt away')
+        : detected
+        ? ('Receipt detected', 'Hold steady for automatic capture.')
         : (
             'Scan receipt',
-            'Frame the item names and quantities. Hold steady for automatic capture.',
+            'Frame the item names and quantities. Packing opens automatically.',
           );
     final frameColor = failed
         ? PackColors.wrong
-        : reading
+        : reading || detected
         ? PackColors.scanFrame
         : Colors.white;
     return Scaffold(
