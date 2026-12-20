@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Regenerates iOS AppIcon, Android launcher & adaptive foreground icons
-# from the master SVGs in assets/branding/.
+# Regenerates the iOS AppIcon and LaunchImage, and the Android launcher &
+# adaptive foreground icons, from the master SVGs in assets/branding/.
+# The artwork follows the website (packcheck-blush.vercel.app): the ink mark
+# on paper yellow.
 # Requires: rsvg-convert (librsvg) and python3 with Pillow (PIL).
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BRAND_DIR="$ROOT/assets/branding"
 IOS_ICON_DIR="$ROOT/ios/Runner/Assets.xcassets/AppIcon.appiconset"
+IOS_LAUNCH_DIR="$ROOT/ios/Runner/Assets.xcassets/LaunchImage.imageset"
 ANDROID_RES="$ROOT/android/app/src/main/res"
 
 ICON_SVG="$BRAND_DIR/packcheck_app_icon.svg"
 FG_SVG="$BRAND_DIR/packcheck_adaptive_foreground.svg"
+MARK_SVG="$BRAND_DIR/packcheck_mark.svg"
+
+# Website paper yellow (--paper); keep in sync with PackColors.paper.
+PAPER="#FFE483"
 
 if ! command -v rsvg-convert >/dev/null 2>&1; then
   echo "error: rsvg-convert is required (brew install librsvg)" >&2
@@ -23,7 +30,7 @@ render_opaque_png() {
   local size="$2"
   local out="$3"
   local tmp="${out}.tmp.png"
-  rsvg-convert -w "$size" -h "$size" --background-color="#0A7D5E" "$svg" -o "$tmp"
+  rsvg-convert -w "$size" -h "$size" --background-color="$PAPER" "$svg" -o "$tmp"
   python3 - "$tmp" "$out" <<'PY'
 import sys
 from PIL import Image
@@ -81,5 +88,10 @@ for spec in "${ANDROID_SPECS[@]}"; do
   render_opaque_png "$ICON_SVG" "$legacy_size" "$dir/ic_launcher.png"
   render_transparent_png "$FG_SVG" "$adaptive_size" "$dir/ic_launcher_foreground.png"
 done
+
+echo "Generating iOS launch mark (56pt)..."
+render_transparent_png "$MARK_SVG" 56 "$IOS_LAUNCH_DIR/LaunchImage.png"
+render_transparent_png "$MARK_SVG" 112 "$IOS_LAUNCH_DIR/LaunchImage@2x.png"
+render_transparent_png "$MARK_SVG" 168 "$IOS_LAUNCH_DIR/LaunchImage@3x.png"
 
 echo "Done."

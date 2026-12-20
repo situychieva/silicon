@@ -8,10 +8,12 @@ import '../../app/brand_logo.dart';
 import '../../app/router.dart';
 import '../../app/theme.dart';
 
-/// Animated launch screen that bridges the native navy launch backdrop into
-/// [HomeScreen] with a choreographed viewfinder lock, HoReCa takeout bag and
-/// serving cloche draw-on, AI scan sweep, verified checkmark pulse, and
-/// wordmark reveal.
+/// Launch screen in the website's style (packcheck-blush.vercel.app).
+///
+/// It opens on the frame the native launch screen shows — the ink mark,
+/// 56 points, centred on paper yellow — then the mark spins away, the
+/// takeout-bag mascot walks in, the tilted wordmark and tagline rise, and a
+/// cream "order checked" card pops in before [HomeScreen].
 class SplashScreen extends StatefulWidget {
   const SplashScreen({
     super.key,
@@ -30,6 +32,10 @@ class SplashScreen extends StatefulWidget {
   /// When non-null, freezes the visual timeline at this normalized progress
   /// (`0.0` to `1.0`) without starting the animation or navigating away.
   final double? progressOverride;
+
+  /// Size of the mark on the native launch screens (`LaunchImage`,
+  /// `launch_mark.xml`), so the first Flutter frame matches them.
+  static const nativeMarkSize = 56.0;
 
   @override
   State<SplashScreen> createState() => _SplashScreenState();
@@ -79,7 +85,7 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   void _finish() {
-    if (_finished || !mounted) return;
+    if (_finished || !mounted || widget.progressOverride != null) return;
     _finished = true;
     final callback = widget.onComplete;
     if (callback != null) {
@@ -89,9 +95,11 @@ class _SplashScreenState extends State<SplashScreen>
     }
   }
 
-  double _interval(double t, double begin, double end, [Curve? curve]) {
+  /// Progress through `[begin, end]` of the timeline; finished when motion is
+  /// reduced.
+  double _phase(double t, double begin, double end, [Curve? curve]) {
+    if (_reduceMotion || t >= end) return 1.0;
     if (t <= begin) return 0.0;
-    if (t >= end) return 1.0;
     final raw = (t - begin) / (end - begin);
     return curve != null ? curve.transform(raw) : raw;
   }
@@ -99,10 +107,10 @@ class _SplashScreenState extends State<SplashScreen>
   @override
   Widget build(BuildContext context) {
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.light,
+      value: SystemUiOverlayStyle.dark,
       child: Scaffold(
         key: const Key('splash-screen'),
-        backgroundColor: PackColors.navy,
+        backgroundColor: PackColors.paper,
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: widget.progressOverride == null ? _finish : null,
@@ -111,49 +119,22 @@ class _SplashScreenState extends State<SplashScreen>
             builder: (context, _) {
               final t = _controller.value;
 
-              // Reduced motion shows the completed emblem fading in gently.
-              final bracketProgress = _reduceMotion
-                  ? 1.0
-                  : _interval(t, 0.00, 0.28, Curves.easeOutCubic);
-              final bagProgress = _reduceMotion
-                  ? 1.0
-                  : _interval(t, 0.05, 0.34, Curves.easeInOutCubic);
-              final clocheProgress = _reduceMotion
-                  ? 1.0
-                  : _interval(t, 0.18, 0.42, Curves.easeOutCubic);
-              final fillOpacity = _reduceMotion
-                  ? 1.0
-                  : _interval(t, 0.24, 0.44, Curves.easeOut);
-              final scanProgress = _reduceMotion
-                  ? 0.0
-                  : _interval(t, 0.34, 0.58, Curves.easeInOutSine);
-              final checkProgress = _reduceMotion
-                  ? 1.0
-                  : _interval(t, 0.54, 0.72, Curves.easeOutCubic);
-              final pulseProgress = _reduceMotion
-                  ? 0.0
-                  : _interval(t, 0.56, 0.84);
-              final haloOpacity = _reduceMotion
-                  ? 1.0
-                  : _interval(t, 0.54, 0.74, Curves.easeOut);
-              final wordmarkProgress = _reduceMotion
-                  ? 1.0
-                  : _interval(t, 0.58, 0.78, Curves.easeOutCubic);
-              final taglineProgress = _reduceMotion
-                  ? 1.0
-                  : _interval(t, 0.66, 0.84, Curves.easeOutCubic);
-              final reducedFade = _reduceMotion
-                  ? Curves.easeOut.transform(t)
-                  : 1.0;
+              // Native launch mark spins a quarter turn and shrinks away.
+              final handoff = _phase(t, 0.0, 0.18, Curves.easeInBack);
+              final mascotIn = _phase(t, 0.08, 0.40);
+              final wordmarkIn = _phase(t, 0.34, 0.56, Curves.easeOutCubic);
+              final wordmarkMark = _phase(t, 0.40, 0.66);
+              final taglineIn = _phase(t, 0.46, 0.64, Curves.easeOutCubic);
+              final cardIn = _phase(t, 0.58, 0.78);
+              final checkDraw = _phase(t, 0.66, 0.84, Curves.easeOutCubic);
+              final pillsIn = _phase(t, 0.08, 0.24);
 
-              // Ambient background glow intensifies as scan locks and verifies.
-              final glowStrength = _reduceMotion
-                  ? 0.22 * reducedFade
-                  : 0.07 +
-                        0.19 * _interval(t, 0.15, 0.65, Curves.easeOut) -
-                        0.03 * _interval(t, 0.72, 0.96, Curves.easeInOut);
+              // The mascot bobs and sways as it walks in place.
+              final walk = _reduceMotion
+                  ? 0.0
+                  : math.sin(t * math.pi * 7) * _phase(t, 0.30, 0.45);
 
-              // Three status pills light up across construct -> scan -> verify.
+              // Three pills fill across appear -> name -> checked.
               final litSegments = _reduceMotion
                   ? 3
                   : (t >= 0.60
@@ -165,23 +146,15 @@ class _SplashScreenState extends State<SplashScreen>
                         : 0);
 
               return Opacity(
-                opacity: reducedFade,
+                opacity: _reduceMotion ? Curves.easeOut.transform(t) : 1.0,
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    // Subtle precision dot-grid backdrop and emerald ambient light.
-                    CustomPaint(
-                      painter: _SplashBackdropPainter(
-                        glowStrength: glowStrength,
-                      ),
-                    ),
                     SafeArea(
                       child: LayoutBuilder(
                         builder: (context, constraints) {
                           final short = constraints.maxHeight < 620;
-                          final emblemSize = short ? 132.0 : 156.0;
-                          final wordmarkSize = short ? 34.0 : 40.0;
-
+                          final mascotSize = short ? 176.0 : 232.0;
                           return Center(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
@@ -190,127 +163,52 @@ class _SplashScreenState extends State<SplashScreen>
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  // Hero emblem with subtle illuminated emerald halo.
-                                  SizedBox(
-                                    width: emblemSize * 1.28,
-                                    height: emblemSize * 1.28,
-                                    child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        // Soft rounded emerald card emerging on verification.
-                                        Opacity(
-                                          opacity: haloOpacity,
-                                          child: Container(
-                                            width: emblemSize * 1.08,
-                                            height: emblemSize * 1.08,
-                                            decoration: BoxDecoration(
-                                              borderRadius:
-                                                  BorderRadius.circular(
-                                                    emblemSize * 0.26,
-                                                  ),
-                                              gradient: LinearGradient(
-                                                begin: Alignment.topLeft,
-                                                end: Alignment.bottomRight,
-                                                colors: [
-                                                  const Color(0xFF0E9873)
-                                                      .withValues(alpha: 0.28),
-                                                  PackColors.brand.withValues(
-                                                    alpha: 0.16,
-                                                  ),
-                                                  const Color(0xFF064A3B)
-                                                      .withValues(alpha: 0.22),
-                                                ],
-                                              ),
-                                              border: Border.all(
-                                                color: PackColors.scanFrame
-                                                    .withValues(alpha: 0.24),
-                                                width: 1.2,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                        PackLogoMark(
-                                          key: const Key('splash-logo-mark'),
-                                          size: emblemSize,
-                                          color: Colors.white,
-                                          clocheColor:
-                                              PackLogoMark.defaultClocheOnDark,
-                                          checkColor: PackColors.scanFrame,
-                                          bracketColor: PackColors.scanFrame,
-                                          showBrackets: true,
-                                          bagProgress: bagProgress,
-                                          clocheProgress: clocheProgress,
-                                          fillOpacity: fillOpacity,
-                                          bracketProgress: bracketProgress,
-                                          scanProgress: scanProgress,
-                                          checkProgress: checkProgress,
-                                          pulseProgress: pulseProgress,
-                                          semanticLabel: 'PackCheck logo',
-                                        ),
-                                      ],
-                                    ),
+                                  _Mascot(
+                                    size: mascotSize,
+                                    entrance: mascotIn,
+                                    walk: walk,
+                                    cardIn: cardIn,
+                                    checkDraw: checkDraw,
                                   ),
-                                  SizedBox(height: short ? 16 : 24),
-                                  // Wordmark reveal.
+                                  SizedBox(height: short ? 18 : 28),
                                   Opacity(
-                                    opacity: wordmarkProgress,
+                                    opacity: wordmarkIn,
                                     child: Transform.translate(
-                                      offset: Offset(
-                                        0,
-                                        14 * (1.0 - wordmarkProgress),
-                                      ),
-                                      child: Text.rich(
-                                        key: const Key('splash-wordmark'),
-                                        TextSpan(
-                                          style: TextStyle(
-                                            fontSize: wordmarkSize,
-                                            fontWeight: FontWeight.w800,
-                                            letterSpacing: -1.1,
-                                            height: 1.05,
-                                            color: Colors.white,
-                                          ),
-                                          children: const [
-                                            TextSpan(text: 'Pack'),
-                                            TextSpan(
-                                              text: 'Check',
-                                              style: TextStyle(
-                                                color: PackColors.logoOnDark,
-                                              ),
-                                            ),
-                                          ],
+                                      offset: Offset(0, 18 * (1 - wordmarkIn)),
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: PackLogo(
+                                          key: const Key('splash-wordmark'),
+                                          scale: short ? 1.2 : 1.45,
+                                          markTurns: -0.5 * (1 - wordmarkMark),
+                                          markProgress: Curves.easeOutBack
+                                              .transform(wordmarkMark)
+                                              .clamp(0.0, 1.0),
                                         ),
-                                        textAlign: TextAlign.center,
                                       ),
                                     ),
                                   ),
-                                  const SizedBox(height: 10),
-                                  // Tagline reveal.
+                                  SizedBox(height: short ? 14 : 18),
                                   Opacity(
-                                    opacity: taglineProgress,
+                                    opacity: taglineIn,
                                     child: Transform.translate(
-                                      offset: Offset(
-                                        0,
-                                        10 * (1.0 - taglineProgress),
-                                      ),
+                                      offset: Offset(0, 12 * (1 - taglineIn)),
                                       child: const Text(
-                                        'AI PACKING FOR HORECA',
+                                        'Catch mistakes during packing.',
                                         key: Key('splash-tagline'),
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
-                                          fontSize: 12.5,
-                                          fontWeight: FontWeight.w600,
-                                          letterSpacing: 3.0,
-                                          color: PackColors.onNavyMuted,
+                                          fontSize: 17,
+                                          fontWeight: FontWeight.w500,
+                                          letterSpacing: -0.2,
+                                          color: PackColors.onPaperMuted,
                                         ),
                                       ),
                                     ),
                                   ),
-                                  SizedBox(height: short ? 28 : 40),
-                                  // Three-segment progress bar echoing PackCheck's checklist header.
+                                  SizedBox(height: short ? 26 : 36),
                                   Opacity(
-                                    opacity: _reduceMotion
-                                        ? 1.0
-                                        : _interval(t, 0.08, 0.24),
+                                    opacity: pillsIn,
                                     child: _SplashProgressPills(
                                       litCount: litSegments,
                                     ),
@@ -322,6 +220,20 @@ class _SplashScreenState extends State<SplashScreen>
                         },
                       ),
                     ),
+                    // Same size and place as the native launch mark.
+                    if (handoff < 1.0)
+                      Center(
+                        child: Transform.rotate(
+                          angle: handoff * math.pi / 2,
+                          child: Transform.scale(
+                            scale: (1 - handoff).clamp(0.0, 1.0),
+                            child: const PackLogoMark(
+                              key: Key('splash-launch-mark'),
+                              size: SplashScreen.nativeMarkSize,
+                            ),
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               );
@@ -331,6 +243,167 @@ class _SplashScreenState extends State<SplashScreen>
       ),
     );
   }
+}
+
+/// The website's mascot with its "order checked" card, as in the site hero.
+class _Mascot extends StatelessWidget {
+  const _Mascot({
+    required this.size,
+    required this.entrance,
+    required this.walk,
+    required this.cardIn,
+    required this.checkDraw,
+  });
+
+  final double size;
+  final double entrance;
+  final double walk;
+  final double cardIn;
+  final double checkDraw;
+
+  @override
+  Widget build(BuildContext context) {
+    final pop = Curves.easeOutBack.transform(entrance);
+    final cardPop = Curves.easeOutBack.transform(cardIn);
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Opacity(
+              opacity: (entrance * 3).clamp(0.0, 1.0),
+              child: Transform.translate(
+                offset: Offset(0, 36 * (1 - pop) - 5 * walk.abs()),
+                child: Transform.rotate(
+                  angle: 0.045 * walk,
+                  alignment: Alignment.bottomCenter,
+                  child: Transform.scale(
+                    scale: 0.6 + 0.4 * pop,
+                    alignment: Alignment.bottomCenter,
+                    child: Image.asset(
+                      'assets/images/mascot.png',
+                      key: const Key('splash-mascot'),
+                      width: size,
+                      height: size,
+                      filterQuality: FilterQuality.medium,
+                      semanticLabel:
+                          'A smiling takeout bag carrying fries and a '
+                          'checked receipt',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: -size * 0.14,
+            bottom: size * 0.02,
+            child: Opacity(
+              opacity: (cardIn * 2.5).clamp(0.0, 1.0),
+              child: Transform.scale(
+                scale: 0.6 + 0.4 * cardPop,
+                alignment: Alignment.bottomLeft,
+                child: _CheckedCard(checkDraw: checkDraw),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Cream card with an ink border and hard offset shadow, like the site's
+/// `.verified` badge.
+class _CheckedCard extends StatelessWidget {
+  const _CheckedCard({required this.checkDraw});
+
+  final double checkDraw;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const Key('splash-checked-card'),
+      padding: const EdgeInsets.fromLTRB(10, 9, 16, 9),
+      decoration: BoxDecoration(
+        color: PackColors.cream,
+        border: Border.all(color: PackColors.logoInk, width: 2),
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: const [
+          BoxShadow(color: PackColors.logoInk, offset: Offset(4, 4)),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 30,
+            height: 30,
+            decoration: const BoxDecoration(
+              color: PackColors.logoInk,
+              shape: BoxShape.circle,
+            ),
+            child: CustomPaint(painter: _CheckPainter(checkDraw)),
+          ),
+          const SizedBox(width: 10),
+          const Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Order checked',
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.2,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.4,
+                  color: PackColors.logoInk,
+                ),
+              ),
+              Text(
+                '5 of 5 items packed',
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.25,
+                  fontWeight: FontWeight.w500,
+                  color: PackColors.onPaperMuted,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CheckPainter extends CustomPainter {
+  const _CheckPainter(this.progress);
+
+  final double progress;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0) return;
+    final path = Path()
+      ..moveTo(size.width * 0.29, size.height * 0.52)
+      ..lineTo(size.width * 0.44, size.height * 0.66)
+      ..lineTo(size.width * 0.72, size.height * 0.36);
+    final paint = Paint()
+      ..color = PackColors.paper
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.width * 0.11
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final metric in path.computeMetrics()) {
+      canvas.drawPath(metric.extractPath(0, metric.length * progress), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CheckPainter old) => old.progress != progress;
 }
 
 class _SplashProgressPills extends StatelessWidget {
@@ -353,77 +426,12 @@ class _SplashProgressPills extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(4),
               color: i < litCount
-                  ? PackColors.scanFrame
-                  : Colors.white.withValues(alpha: 0.16),
+                  ? PackColors.logoInk
+                  : PackColors.logoInk.withValues(alpha: 0.16),
             ),
           ),
         ],
       ],
     );
   }
-}
-
-/// Paints the ambient emerald glow and ultra-subtle optical dot matrix behind
-/// the animated emblem.
-class _SplashBackdropPainter extends CustomPainter {
-  const _SplashBackdropPainter({required this.glowStrength});
-
-  final double glowStrength;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width * 0.5, size.height * 0.44);
-    final maxDim = math.max(size.width, size.height);
-
-    // Subtle deep gradient vignette for richness over PackColors.navy.
-    final bgShader = RadialGradient(
-      center: const Alignment(0, -0.12),
-      radius: 0.95,
-      colors: [
-        PackColors.brand.withValues(alpha: glowStrength),
-        PackColors.navy.withValues(alpha: 0.0),
-        const Color(0xFF0E1420).withValues(alpha: 0.55),
-      ],
-      stops: const [0.0, 0.52, 1.0],
-    ).createShader(Offset.zero & size);
-    canvas.drawRect(Offset.zero & size, Paint()..shader = bgShader);
-
-    // Subtle precision dot matrix softly radiating near the emblem center.
-    const spacing = 26.0;
-    final fadeRadius = math.min(size.width, size.height) * 0.48;
-    final dotPaint = Paint()..style = PaintingStyle.fill;
-    final startX = (center.dx - fadeRadius).floorToDouble();
-    final endX = (center.dx + fadeRadius).ceilToDouble();
-    final startY = (center.dy - fadeRadius).floorToDouble();
-    final endY = (center.dy + fadeRadius).ceilToDouble();
-
-    final firstX = (startX / spacing).ceil() * spacing;
-    final firstY = (startY / spacing).ceil() * spacing;
-
-    for (var x = firstX; x <= endX; x += spacing) {
-      for (var y = firstY; y <= endY; y += spacing) {
-        final dist = (Offset(x, y) - center).distance;
-        if (dist > fadeRadius) continue;
-        final falloff = (1.0 - dist / fadeRadius);
-        final alpha = falloff * falloff * 0.08 * (0.4 + glowStrength * 2.5);
-        dotPaint.color = PackColors.logoOnDark.withValues(
-          alpha: alpha.clamp(0.0, 0.12),
-        );
-        canvas.drawCircle(Offset(x, y), 1.25, dotPaint);
-      }
-    }
-
-    // Soft mint pinpoint highlight behind the emblem core.
-    final coreGlow = RadialGradient(
-      colors: [
-        PackColors.scanFrame.withValues(alpha: glowStrength * 0.35),
-        PackColors.scanFrame.withValues(alpha: 0.0),
-      ],
-    ).createShader(Rect.fromCircle(center: center, radius: maxDim * 0.24));
-    canvas.drawCircle(center, maxDim * 0.24, Paint()..shader = coreGlow);
-  }
-
-  @override
-  bool shouldRepaint(_SplashBackdropPainter oldDelegate) =>
-      oldDelegate.glowStrength != glowStrength;
 }
