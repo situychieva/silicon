@@ -15,10 +15,12 @@ import '../../catalog/catalog.dart';
 import '../application/providers.dart';
 import '../application/session.dart';
 import '../data/capture.dart';
+import '../data/package_matcher.dart';
 import '../data/packing_store.dart';
 import '../domain/engine/order.dart';
 import '../domain/packing_view.dart';
 import 'checklist_screen.dart';
+import 'manual_order_dialog.dart';
 import 'packing_parts.dart';
 import 'status_screen.dart';
 
@@ -36,8 +38,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   PackingSession? _session;
   bool _foreground = true, _dialog = false, _encoding = false;
   bool? _packing;
-  DateTime? _lastImage, _sample;
-  int _count = 0;
+  DateTime? _lastImage, _sample, _lastPackage;
   Uint8List? _replayImage;
   bool _playing = false;
 
@@ -86,7 +87,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _packing = next;
     _lastImage = null;
     _sample = null;
-    _count = 0;
+    _lastPackage = null;
     _camera.setMode(
       packing: next,
       onImage: _image,
@@ -122,7 +123,16 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       return;
     }
     final now = _lastImage = DateTime.now();
-    if (_sample != null && now.difference(_sample!).inMilliseconds < 245) {
+    // A lid may face the camera for only half a second. The lightweight
+    // visual pass can run at 10 Hz while JPEG/OCR stays at 2 Hz.
+    if (s.canMatchPackage &&
+        (_lastPackage == null ||
+            now.difference(_lastPackage!).inMilliseconds >= 98)) {
+      _lastPackage = now;
+      unawaited(_matchPackage(s, image, now));
+    }
+    if (_sample != null &&
+        now.difference(_sample!).inMilliseconds < (s.active ? 495 : 245)) {
       return;
     }
     _sample = now;
@@ -135,7 +145,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       }
       return;
     }
-    if (_count++ % 2 != 0 || !s.canAnalyze || _encoding) return;
+    if (!s.canAnalyze || _encoding) return;
     final token = s.generation;
     _encoding = true;
     try {
@@ -155,6 +165,21 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _matchPackage(
+    PackingSession session,
+    CameraImage image,
+    DateTime at,
+  ) async {
+    final token = session.generation;
+    try {
+      await session.packageFrame(PackageImage.camera(cameraBuffer(image)), at);
+    } catch (_) {
+      if (mounted && token == session.generation) {
+        session.pause('Could not process camera pictures. Tap Retry');
+      }
+    }
+  }
+
   Future<void> _manual(PackingSession s) async {
     if (s.catalog.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -170,11 +195,44 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _mode(null);
     final result = await showDialog<(String, Map<int, int>)>(
       context: context,
-      builder: (_) => _Manual(products: s.catalog.values.toList()),
+      builder: (_) => ManualOrderDialog(products: s.catalog.values.toList()),
     );
     if (!mounted) return;
     if (result != null) await s.manual(result.$1, result.$2);
     if (mounted) setState(() => _dialog = false);
+  }
+
+  Future<void> _cancel(PackingSession s, String orderNumber) async {
+    _dialog = true;
+    _mode(null);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Cancel order $orderNumber?'),
+        content: const Text(
+          'Packing progress is discarded and the order is not saved to '
+          'history. The receipt can be scanned again.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Keep packing'),
+          ),
+          TextButton(
+            key: const Key('confirm-cancel-order'),
+            onPressed: () => Navigator.pop(context, true),
+            style: TextButton.styleFrom(foregroundColor: PackColors.wrong),
+            child: const Text('Cancel order'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _dialog = false);
+    if (confirmed == true) {
+      _fullCamera = false;
+      await s.cancel();
+    }
   }
 
   Future<void> _replay(PackingSession s) async {
@@ -187,11 +245,13 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       final token = s.generation;
       for (final file in files) {
         if (!mounted || s.generation != token || !s.canAnalyze) break;
-        final jpeg = await compute(_resize, await file.readAsBytes());
+        final (jpeg, sample) = await compute(_resize, await file.readAsBytes());
         if (!mounted || s.generation != token) break;
         setState(() => _replayImage = jpeg);
+        final now = DateTime.now();
         await Future.wait([
-          s.frame(jpeg, DateTime.now()),
+          s.packageFrame(sample, now),
+          s.frame(jpeg, now),
           Future<void>.delayed(const Duration(milliseconds: 500)),
         ]);
       }
@@ -202,7 +262,10 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     }
   }
 
-  static Uint8List _resize(Uint8List bytes) => resizeJpeg(bytes, 960);
+  static (Uint8List, PackageImage) _resize(Uint8List bytes) {
+    final image = decodeUpright(bytes);
+    return (encodeResizedJpeg(image, 960), PackageImage.photo(image));
+  }
 
   Future<Uint8List> _receiptPhoto() async =>
       compute(encodeReceipt, (await _camera.still(), _gate.region));
@@ -221,7 +284,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         error ??
         switch (view) {
           _ when s?.problem != null => 'Paused',
-          _ when widget.replay => 'REPLAY  •  On-device OCR',
+          _ when widget.replay => 'REPLAY  •  On device',
           ChecklistView() => 'Tap each packed item',
           _ => 'On-device OCR',
         };
@@ -280,6 +343,12 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
             color: PackColors.scanFrame,
             onPressed: () => setState(() => _fullCamera = !_fullCamera),
             icon: Icon(_fullCamera ? Icons.fullscreen_exit : Icons.fullscreen),
+          ),
+        if (view is ChecklistView)
+          TextButton(
+            key: const Key('cancel-order'),
+            onPressed: () => _cancel(s, view.orderNumber),
+            child: const Text('Cancel', style: TextStyle(color: Colors.white)),
           ),
         if (view is ChecklistView)
           TextButton(
@@ -698,7 +767,9 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                   children: [
                     Expanded(child: _statusRow(close, status)),
                     const SizedBox(width: 8),
-                    _buttons(actions),
+                    // Give the action pills a width so they can wrap when
+                    // Retry or Select photos is present on a narrow phone.
+                    Flexible(flex: 2, child: _buttons(actions)),
                   ],
                 ),
               ),
@@ -1075,68 +1146,4 @@ class _Check extends StatelessWidget {
       ),
     );
   }
-}
-
-class _Manual extends StatefulWidget {
-  const _Manual({required this.products});
-  final List<CatalogProduct> products;
-  @override
-  State<_Manual> createState() => _ManualState();
-}
-
-class _ManualState extends State<_Manual> {
-  String number = '';
-  final counts = <int, int>{};
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    insetPadding: const EdgeInsets.all(8),
-    contentPadding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-    content: SizedBox(
-      width: 500,
-      height: 300,
-      child: ListView(
-        children: [
-          TextField(
-            decoration: const InputDecoration(labelText: 'Order number'),
-            onChanged: (v) => setState(() => number = v.trim()),
-          ),
-          for (final p in widget.products)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(p.label),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    onPressed: (counts[p.id] ?? 0) == 0
-                        ? null
-                        : () =>
-                              setState(() => counts[p.id] = counts[p.id]! - 1),
-                    icon: const Icon(Icons.remove),
-                  ),
-                  Text('${counts[p.id] ?? 0}'),
-                  IconButton(
-                    onPressed: () =>
-                        setState(() => counts[p.id] = (counts[p.id] ?? 0) + 1),
-                    icon: const Icon(Icons.add),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
-      ),
-      TextButton(
-        onPressed: number.isEmpty || !counts.values.any((q) => q > 0)
-            ? null
-            : () => Navigator.pop(context, (number, counts)),
-        child: const Text('Start order'),
-      ),
-    ],
-  );
 }

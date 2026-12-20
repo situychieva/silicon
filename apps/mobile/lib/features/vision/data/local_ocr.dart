@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/services.dart';
 
 import '../domain/ocr_row.dart';
+import '../domain/receipt_parser.dart';
 
 const _channel = MethodChannel('packcheck/text_ocr');
 
@@ -16,12 +17,15 @@ Future<List<String>> readTextRows(Uint8List jpeg) async => [
 ];
 
 /// Only the JPEG crosses the platform channel. The catalog stays in Dart.
-Future<List<OcrRow>> recognizeText(Uint8List jpeg) async {
+Future<List<OcrRow>> recognizeText(
+  Uint8List jpeg, {
+  bool receipt = false,
+}) async {
   try {
     final result = await _channel
         .invokeListMethod<Map<Object?, Object?>>('recognize', jpeg)
         .timeout(const Duration(seconds: 15));
-    return _rows(result!.map(_TextBox.new).toList());
+    return _rows(result!.map(_TextBox.new).toList(), receipt: receipt);
   } on TimeoutException {
     throw OcrFailure.timeout;
   } catch (_) {
@@ -75,24 +79,40 @@ String? _problem(List<_TextBox> boxes) {
 /// OCR can report the quantity column separately, even after all the names.
 /// Keep each problem with its row so unrelated noise doesn't hide an
 /// otherwise readable invoice or obscure the reason an item was rejected.
-List<OcrRow> _rows(List<_TextBox> boxes) {
+List<OcrRow> _rows(List<_TextBox> boxes, {required bool receipt}) {
   boxes.sort((a, b) => a.center.compareTo(b.center));
   final rows = <List<_TextBox>>[];
   for (final box in boxes) {
     final first = rows.lastOrNull?.first;
     if (first == null ||
-        box.center - first.center > math.min(box.height, first.height) * .5) {
+        box.center - first.center > math.min(box.height, first.height) * .5 ||
+        // On a tilted two-line invoice the next name on the left may
+        // overlap the quantity on the right. Prices still join to its right.
+        (receipt &&
+            box.left < first.left &&
+            dishQuantity.hasMatch(first.text))) {
       rows.add([]);
     }
     rows.last.add(box);
   }
-  return [
-    for (final row in rows)
-      (
-        text: (row..sort((a, b) => a.left.compareTo(b.left)))
-            .map((box) => box.text)
-            .join(' '),
-        problem: _problem(row),
-      ),
-  ];
+  return rows.map((row) {
+    row.sort((a, b) => a.left.compareTo(b.left));
+    final first = row.first;
+    // Once the printed unit and multiplier are clear, separate digits
+    // to their right are optional prices. Never relax confidence on the
+    // name, quantity, total count or menu prices.
+    if (receipt &&
+        dishQuantity.hasMatch(first.text) &&
+        row
+            .skip(1)
+            .every(
+              (b) =>
+                  b.inside &&
+                  b.left >= first.right &&
+                  RegExp(r'^[0-9 ]+$').hasMatch(b.text),
+            )) {
+      return (text: first.text, problem: _problem([first]));
+    }
+    return (text: row.map((box) => box.text).join(' '), problem: _problem(row));
+  }).toList();
 }

@@ -30,6 +30,7 @@ final class ChecklistView extends PackingView {
     required this.lines,
     required this.caption,
     this.inHand,
+    this.suggestedLineId,
   });
 
   final String orderNumber;
@@ -39,6 +40,10 @@ final class ChecklistView extends PackingView {
 
   /// Status line under the checklist, for example "Cheeseburger added".
   final String caption;
+
+  /// Tapping the visual suggestion confirms this unfinished line, even
+  /// when it is below the visible part of the list.
+  final int? suggestedLineId;
 
   /// Product recognized in the packer's hand but not yet in the bag.
   final ProductRef? inHand;

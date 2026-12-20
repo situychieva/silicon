@@ -44,9 +44,10 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 
 ### Live labels and recovery
 
+- Compare small color and edge maps with the entire local photo catalog up to ten times per second. Show a suggestion after two recent matches. A packer can tap the suggestion to confirm one unit of an unfinished line. See the [replay test](../apps/mobile/README.md#replay-the-six-package-regression).
 - Sample up to two JPEGs per second during packing. Run one local OCR read at a time and drop late results after an interruption or order change. Replay uses the same reader and an in-memory order.
 - Show a label hint when two consecutive frames identify the same catalog or off-catalog item. Prefer exact matches and accept partial names made of whole words when only one product fits. Skip ambiguous names and conflicting sizes. Never infer a hand, a bag, a drop or a packed quantity from OCR.
-- Tap a checklist row to confirm one packed unit. The [packing engine](../README.md#the-rules) also supports richer hand and bag observations for scripted tests. Those observations have no live source.
+- Tap a checklist row or a visual suggestion to confirm one packed unit. The [packing engine](../README.md#the-rules) also supports richer hand and bag observations for scripted tests. Those observations have no live source.
 - Save counts and open checks locally. On interruption, stop camera work, clear hints and preserve progress. Manual confirmation and Finish remain available. Check the bag after a long interruption.
 
 ### Off-catalog items and corrections

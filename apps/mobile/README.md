@@ -1,6 +1,6 @@
 # PackCheck mobile (Flutter, iPhone)
 
-PackCheck runs on one phone. Receipt scans, menu import, live label hints and photo replay use on-device text recognition. The phone keeps the catalog, packaging photos and order history locally. No API key or network connection is needed.
+PackCheck runs on one phone. Receipt scans and menu import use on-device text recognition. Live packing and photo replay also compare the visible packaging with the merchant's catalog photos. The phone keeps the catalog, packaging photos and order history locally. No API key or network connection is needed.
 
 ## Run
 
@@ -12,14 +12,32 @@ flutter run --profile -d <iphone>
 
 ### Live rehearsal
 
-1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter a product name and take or choose a clear packaging photo. Tap **Apply**, then **Save**. Finish an active order before editing the catalog.
+1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter the receipt name including size and flavor, then take or choose a packaging photo. Check the automatic crop and add another angle if needed. Tap **Apply**, then **Save**. Finish an active order before editing the catalog.
 2. To import a menu, choose screenshots or photograph pages. Tap **Read on device**. Use one product per row, for example `Coca-Cola 0.5 L 12 000 UZS`. Review each draft, remove headings and correct names, sizes or prices before saving. A failed page leaves the batch available for retry.
 3. Open **Start packing** in landscape or portrait. The camera follows the screen as it turns. Center a light [printed receipt](#on-device-receipts) in the guide. Use **Capture** if automatic capture misses. Remove and reposition a rejected receipt or choose **Manual order**.
-4. During packing, the phone reads visible text at up to two frames per second. Two consecutive matching labels can show a hint. Text can also come from the counter or the receipt. The scanner cannot tell whether a hand moved an item into a bag.
-5. **Tap a remaining item once per packed unit** in split view or full camera. Turn **Say item names** on or off to control spoken confirmations. Use **Finish** to review missing items. These controls work even if the camera fails. Verified orders appear in **Order history**. Use a fresh receipt number for each rehearsal.
-6. **Replay packing photos** runs the same local label checks on selected photos in order. Enter a manual order, then choose photos. Confirmations stay in memory and leave real orders untouched.
+4. During packing, show one label or lid at a time, facing the camera for about half a second. The phone checks colors and edges against the full catalog up to ten times per second. Two recent matches can show a **Looks like** suggestion. Separately, two consecutive matching text reads can show a label hint. Similar wrappers can be confused, and items on the counter may be visible.
+5. **Check the product and tap once per packed unit** in split view or full camera. Tap its row or the suggestion with the check icon, even if the row is hidden under **+N more**. Turn **Say item names** on or off to control spoken confirmations. Use **Finish** to review missing items. These controls work even if the camera fails. Verified orders appear in **Order history**. **Cancel** drops the order without saving it and frees its number, so the same receipt can be scanned again once it has been taken away. Otherwise use a fresh receipt number for each rehearsal.
+6. **Replay packing photos** runs the same local text and packaging checks on selected photos in order. Enter a manual order, then choose photos. Confirmations stay in memory and leave real orders untouched.
 
 Run `flutter test integration_test -d <simulator>` to exercise native OCR, catalog editing, packing confirmations and history. Rehearse camera capture with real packaging on a physical phone.
+
+### Packaging photos
+
+Show one label or lid in good light against a plain background. The phone looks for a cluster of printed detail and color, discounts colors around the edges, and shows the crop it will use. A busy bag or hand can still get into the crop. If the preview misses the distinguishing mark, remove that view and try a closer shot. The app asks for a new photo when the crop is too small or lacks enough detail for a visual match.
+
+Tap a product's camera or thumbnail to manage up to three angles. The first photo appears on the checklist. Packing compares the best angle of each product against the other products. The original picker files and compact crops stay on the phone. Existing single-photo entries keep their previous framing. Tap **Auto-crop** on an older photo to preview a new crop without taking another picture.
+
+### Replay the six-package regression
+
+With FFmpeg on the path, run this from `apps/mobile` after `flutter pub get`.
+
+```sh
+dart run tool/replay_packages.dart /path/to/IMG_0824.MOV
+```
+
+The tool registers full frames using the same automatic crop as the app. It tests two sets of six products independently, with one photo per product. Add `--both` to register both angles together, or `--cropped` to start with the original hand-cropped inputs.
+
+Each run excludes all its reference frames and their immediate neighbors. The camera matcher sees the rest of the recording, including the receipt and idle periods. The tool checks every sampling offset at 10, 7.5, 6 and 5 fps for 18 runs per catalog. A pass requires one suggestion in each annotated window, in order, with no extras. The clip shows three bottles and three sauce cups from a 13-item receipt. This is a regression on one recording with same-clip references. It does not measure accuracy on new packaging, phone performance or bag entry. No video or reference images are shipped with the app.
 
 ### On-device receipts
 
@@ -79,7 +97,7 @@ Switch between merchant and packing mode with `context.go(...)`, not `push`. Eac
 
 ## Packing engine
 
-The pure Dart engine handles checklist confirmations, reminders, checks and verification. `test/features/packing/engine/` also exercises automatic counting rules with scripted hand and bag observations. Live OCR and photo replay provide label hints only. They never generate these observations or change counts.
+The pure Dart engine handles checklist confirmations, reminders, checks and verification. `test/features/packing/engine/` also exercises automatic counting rules with scripted hand and bag observations. Live recognition and replay provide suggestions only. They never generate hand or bag observations or change counts without confirmation.
 
 ## iOS
 

@@ -73,9 +73,9 @@ ReceiptRead parseReceiptRows(
 }
 
 // Russian delivery invoices put customer and dispatch details between the
-// order number and the table. Vision can mix Latin and Cyrillic in "К-во".
+// order number and the table. Vision can mix Latin, Cyrillic and zero in "К-во".
 final _dishHeading = RegExp(
-  r'^наименование [кk](?:ол)?-[вb][оo] цена сумма$',
+  r'^наименование [кk](?:ол)?-[вb][оo0] цена сумма$',
   caseSensitive: false,
   unicode: true,
 );
@@ -84,7 +84,7 @@ final _dishCount = RegExp(
   caseSensitive: false,
   unicode: true,
 );
-final _dishQuantity = RegExp(
+final dishQuantity = RegExp(
   r'^(\d+)\s*(?:шт|порц)\.?\s*[xх×][\d ]*$',
   caseSensitive: false,
   unicode: true,
@@ -104,7 +104,7 @@ ReceiptRead _invoice(
   for (final (:text, :problem) in rows) {
     if (expected == null && problem != null) return _incomplete(problem);
     final count = _dishCount.firstMatch(text);
-    final quantity = _dishQuantity.firstMatch(text);
+    final quantity = dishQuantity.firstMatch(text);
     if (_dishHeading.hasMatch(text)) {
       return _incomplete(
         'Two item tables in the photo. Scan one receipt at a time',
