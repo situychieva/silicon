@@ -39,12 +39,13 @@ class ReceiptLine {
 /// The parsed receipt before validation.
 class ReceiptRead {
   const ReceiptRead({
-    required this.orderNumber,
+    this.orderNumber,
     required this.lines,
     this.wholeReceiptVisible = true,
     this.problem,
   });
 
+  /// Supplied for manual orders. A scan gets a local number on acceptance.
   final String? orderNumber;
   final List<ReceiptLine> lines;
 
@@ -56,15 +57,13 @@ class ReceiptRead {
 }
 
 enum ReceiptRejection {
-  /// Missing or unclear order number, lines or quantities. Ask the packer to
-  /// reposition the receipt; manual entry is available.
+  /// No readable items or missing information in a manual order.
   unreadable,
 
   /// An ambiguous product or variant. Same handling as [unreadable].
   unmatched,
 
-  /// This order number was already started in the session. Wait for a
-  /// different receipt.
+  /// The supplied number has already been used on this phone.
   duplicate,
 }
 
@@ -90,8 +89,8 @@ final class OrderRejected extends ReceiptCheck {
   final String detail;
 }
 
-/// Validates a whole receipt read. Never skips an uncertain line or guesses a
-/// variant: any doubt rejects the entire receipt and starts no order.
+/// Scans keep usable items without guessing variants or quantities. Manual
+/// orders must be valid in full.
 ReceiptCheck validateReceipt(
   ReceiptRead read, {
   required Map<int, CatalogProduct> catalog,
@@ -99,80 +98,87 @@ ReceiptCheck validateReceipt(
   bool manual = false,
 }) {
   final number = read.orderNumber?.trim() ?? '';
-  if (!read.wholeReceiptVisible) {
-    return OrderRejected(
+  if (manual && number.isEmpty) {
+    return const OrderRejected(
       ReceiptRejection.unreadable,
-      read.problem ?? 'Could not read the full receipt',
+      'Enter an order number',
     );
   }
-  if (number.isEmpty) {
-    return OrderRejected(
-      ReceiptRejection.unreadable,
-      manual
-          ? 'Enter an order number'
-          : 'No order number found. Print it as "Order #1042"',
-    );
-  }
-  if (read.lines.isEmpty) {
-    return const OrderRejected(ReceiptRejection.unreadable, 'No items found');
-  }
+
+  final items = <_Item>[];
+  OrderRejected? firstProblem;
   for (final line in read.lines) {
     final q = line.quantity;
     if (q == null || q <= 0) {
-      return OrderRejected(
+      firstProblem ??= OrderRejected(
         ReceiptRejection.unreadable,
         'Unclear quantity for "${line.printedName}"',
       );
+      continue;
     }
     switch (line.match) {
       case ReceiptLineMatch.unreadable:
-        return OrderRejected(
+        firstProblem ??= OrderRejected(
           ReceiptRejection.unreadable,
           'Unreadable line "${line.printedName}"',
         );
       case ReceiptLineMatch.ambiguous:
-        return OrderRejected(
+        firstProblem ??= OrderRejected(
           ReceiptRejection.unmatched,
           '"${line.printedName}" matches more than one product or size in '
           'Restaurant & menu. Print the full name and size',
         );
       case ReceiptLineMatch.catalog:
-        // An invalid ID is never proof the item is absent.
-        if (line.productId == null || !catalog.containsKey(line.productId)) {
-          return OrderRejected(
+        final product = catalog[line.productId];
+        if (product == null) {
+          firstProblem ??= OrderRejected(
             ReceiptRejection.unmatched,
             'Unknown product "${line.printedName}"',
           );
+        } else {
+          items.add(_Item.catalog(product, q));
         }
       case ReceiptLineMatch.offCatalog:
         if (line.printedName.trim().isEmpty) {
-          return const OrderRejected(
+          firstProblem ??= const OrderRejected(
             ReceiptRejection.unreadable,
             'Off-catalog item without a name',
           );
+        } else {
+          items.add(_Item.offCatalog(line.printedName, line.variant, q));
         }
     }
   }
-  if (usedNumbers.contains(number)) {
+  if (firstProblem != null && (manual || items.isEmpty)) return firstProblem;
+  if (items.isEmpty) {
+    return OrderRejected(
+      ReceiptRejection.unreadable,
+      read.problem ?? 'No items found',
+    );
+  }
+  if (number.isNotEmpty && usedNumbers.contains(number)) {
     return OrderRejected(
       ReceiptRejection.duplicate,
-      'Order $number was already used on this phone. '
-      '${manual ? 'Enter a different number' : 'Print a receipt with a new order number'}',
+      'Order $number was already used on this phone. Enter a different number',
     );
   }
   return OrderAccepted(
-    orderNumber: number,
-    lines: _group([
-      for (final line in read.lines)
-        line.match == ReceiptLineMatch.catalog
-            ? _Item.catalog(catalog[line.productId]!, line.quantity!)
-            : _Item.offCatalog(line.printedName, line.variant, line.quantity!),
-    ]),
+    orderNumber: number.isEmpty ? _scanNumber(usedNumbers) : number,
+    lines: _group(items),
   );
 }
 
-/// Manual fallback: a complete order of catalog products only. Uses the same
-/// checks as a receipt read.
+// The local store keys progress and history by number. Manual entries and
+// orders saved by earlier app versions can already occupy a scan number.
+String _scanNumber(Set<String> used) {
+  var next = used.length + 1;
+  while (used.contains('S$next')) {
+    next++;
+  }
+  return 'S$next';
+}
+
+/// Manual entry requires an unused number and a complete list of catalog items.
 ReceiptCheck validateManualOrder({
   required String orderNumber,
   required List<({int productId, int quantity})> items,

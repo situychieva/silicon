@@ -282,12 +282,12 @@ void main() {
     },
   );
   test(
-    'receipt through verification, reset lock and restart deduplication',
+    'a scanned list keeps its local number through verification and restart',
     () async {
       var reads = 0;
       mockOcr((_) async {
         reads++;
-        return boxes(['#1042', '1 x Cheeseburger', 'Items: 1']);
+        return boxes(['???', '1 x Cheeseburger', 'French fries x?']);
       });
       await frame();
       expect(reads, 0);
@@ -296,6 +296,10 @@ void main() {
         session.scan(() async => jpeg),
       ]);
       expect(reads, 1);
+      final number = (session.view as ChecklistView).orderNumber;
+      expect(number, isNotEmpty);
+      expect(session.lines.single.productId, 1);
+      expect(await store.used(), {number});
       expect(session.references, hasLength(2));
       expect(session.references.first.packagingJpeg, isNotEmpty);
       expect(session.references.last.packagingJpeg, isNull);
@@ -311,9 +315,18 @@ void main() {
       );
       session.dispose();
       await start();
-      await session.manual('1042', {1: 1});
+      await session.manual(number, {1: 1});
       expect(session.active, isFalse);
       expect(session.scanError, contains('already'));
+      session.removed();
+      await session.scan(() async => jpeg);
+      final next = (session.view as ChecklistView).orderNumber;
+      expect(next, isNot(number));
+      expect(await store.used(), {number, next});
+      session.dispose();
+      await start();
+      expect((session.view as ChecklistView).orderNumber, next);
+      expect(session.lines.single.productId, 1);
     },
   );
   test(
@@ -361,7 +374,7 @@ void main() {
   test(
     'unreadable receipt requires removal and a failed read allows manual entry',
     () async {
-      mockOcr((_) async => boxes(['#1042', '1 x Cheeseburger']));
+      mockOcr((_) async => boxes(['#1042', 'Cheeseburger x?']));
       await session.scan(() async => jpeg);
       expect(session.active, isFalse);
       expect(session.waitForRemoval, isTrue);

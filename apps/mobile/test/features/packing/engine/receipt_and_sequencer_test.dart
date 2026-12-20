@@ -79,25 +79,48 @@ void main() {
       ]);
     });
 
-    test('any doubt starts no order', () {
+    test('groups only usable lines and assigns consecutive line IDs', () {
+      final order = _check(
+        ReceiptRead(
+          orderNumber: '1',
+          lines: [
+            _cat(cola, qty: null),
+            _cat(fries),
+            _cat(999),
+            _off(' ', null),
+            _cat(cheeseburger, qty: 0),
+            for (final match in [
+              ReceiptLineMatch.unreadable,
+              ReceiptLineMatch.ambiguous,
+            ])
+              ReceiptLine(printedName: 'Cola', quantity: 1, match: match),
+            _off('Fanta Orange', '1 L'),
+            _cat(fries, qty: 2),
+          ],
+        ),
+      ) as OrderAccepted;
+      expect(order.lines.map((l) => (l.lineId, l.label, l.expected)), [
+        (1, 'French fries', 3),
+        (2, 'Fanta Orange 1 L', 1),
+      ]);
+      expect(order.totalUnits, 4);
+    });
+
+    test('a cropped list gets a local number that is still available', () {
+      final result = _check(
+        ReceiptRead(lines: [_cat(cola)], wholeReceiptVisible: false),
+        used: {'S2'},
+      ) as OrderAccepted;
+      expect(result.orderNumber, isNotEmpty);
+      expect(result.orderNumber, isNot('S2'));
+      expect(result.lines.single.productId, cola);
+    });
+
+    test('rejects reads with no usable lines', () {
       ReceiptRejection? reason(ReceiptRead r) => switch (_check(r)) {
         OrderRejected(:final reason) => reason,
         OrderAccepted() => null,
       };
-      expect(
-        reason(ReceiptRead(orderNumber: null, lines: [_cat(cola)])),
-        ReceiptRejection.unreadable,
-      );
-      expect(
-        reason(
-          ReceiptRead(
-            orderNumber: '1',
-            lines: [_cat(cola)],
-            wholeReceiptVisible: false,
-          ),
-        ),
-        ReceiptRejection.unreadable,
-      );
       expect(
         reason(ReceiptRead(orderNumber: '1', lines: [_cat(cola, qty: null)])),
         ReceiptRejection.unreadable,
@@ -136,7 +159,7 @@ void main() {
       expect((result as OrderRejected).reason, ReceiptRejection.duplicate);
     });
 
-    test('manual entry uses the same checks', () {
+    test('manual entry still requires every item to be valid', () {
       expect(
         validateManualOrder(
           orderNumber: '1043',
@@ -149,7 +172,10 @@ void main() {
       expect(
         validateManualOrder(
           orderNumber: '1043',
-          items: [(productId: 404, quantity: 1)],
+          items: [
+            (productId: fries, quantity: 2),
+            (productId: 404, quantity: 1),
+          ],
           catalog: demoCatalog,
           usedNumbers: {},
         ),

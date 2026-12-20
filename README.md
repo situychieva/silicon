@@ -35,7 +35,7 @@ This hands-free flow is a target for future on-device recognition. Today the pac
 
 | Step | The packer | The app |
 |---|---|---|
-| 1 | Places the printed receipt beside the empty bag | Shows the checklist for order #1042 at 0/5 |
+| 1 | Places the printed receipt beside the empty bag | Shows the checklist at 0/5 with a local order number |
 | 2 | Puts the cheeseburger in the bag | Ticks it and shows 1/5 |
 | 3 | Moves the Sprite toward the bag | Shows "Sprite is not on this order" on a red screen |
 | 4 | Puts the Sprite back, or takes it out of the bag | Clears the alert |
@@ -46,7 +46,7 @@ This hands-free flow is a target for future on-device recognition. Today the pac
 
 For a different receipt, use a catalog product outside the order for the wrong-item alert and leave one ordered item until after the pause. A clean run goes from receipt to verification without touching the phone. The target is 9 clean runs in 10 rehearsals with the full demo catalog.
 
-**Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the catalog. The checklist still starts at 0/5. Pack the bottle with the label visible for the [local label check](#off-catalog-items-p0). Repeat with a fresh order number and the size covered. The app should ask the packer to check the size before verifying.
+**Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the catalog. The checklist still starts at 0/5. Pack the bottle with the label visible for the [local label check](#off-catalog-items-p0). Repeat with the size covered. The app should ask the packer to check the size before verifying.
 
 The pitch has three parts:
 
@@ -60,7 +60,7 @@ The pitch has three parts:
 
 ### Current packing flow
 
-1. Placing a receipt starts one order hands-free. Ambiguous receipts require another photo or manual order entry.
+1. Placing a receipt starts one order hands-free using the readable items. If none are clear, rescan or enter the order manually.
 2. The phone checks visible labels against the catalog and any off-catalog items on the order. A match is a hint only.
 3. Tap an unfinished row to confirm one packed unit. The Dart engine updates the checklist, reminds the packer of missing products and verifies the order when all counts and checks are complete.
 4. **Finish** opens a review of remaining items. Manual checks stay available if the camera or OCR fails.
@@ -85,7 +85,7 @@ The local catalog starts empty. In **Restaurant & menu**, add each product with 
 | Menu page uploads | Local OCR reads one page at a time. Dart merges drafts by name and variant. |
 | Automatic pickup and removal detection | Confirm each unit manually. The automatic rules remain covered by scripted tests ([section 6](#6-packing-recognition)). |
 | Receipt read from the video stream | One full-resolution receipt photo starts the order. Manual entry is the fallback ([section 7](#7-order-source)). |
-| 12 tables, order history, aliases | Local SQLite for the catalog, current session and receipt deduplication. No history screen in P0. |
+| 12 tables, order history, aliases | Local SQLite for the catalog, current session and order numbers. No history screen in P0. |
 | Three checklist layouts for large orders | Unfinished lines in receipt order, then "+N more". |
 
 ---
@@ -250,17 +250,17 @@ Every test item had a catalog entry. When we restricted the catalog to six produ
 ### P0 starts with the printed receipt
 
 1. **Place the receipt.** With no active order, the phone shows "Scan receipt". When the receipt is steady, the phone captures one full-resolution JPEG and waits for the read to finish before taking another.
-2. **Read the whole order.** Run [on-device text recognition](apps/mobile/README.md#on-device-receipts) on the photo. Match the order number and item rows locally. Include a printed footer, preferably the total unit count. Distinguish unique catalog matches, clear off-catalog items, ambiguous matches and cropped or unreadable text.
-3. **Start packing.** The Dart engine requires an order number, at least one item and positive whole quantities. Keep each clear off-catalog item on this order only with `product_id: null`. Once every line is accounted for, save the order and its number together in SQLite. Start label reading and show the order number and total quantity, including off-catalog items.
-4. **Wait for the next receipt.** After verification the phone stops reading labels, clears the active order and waits for the old receipt to leave view. Keep used numbers for the session so retries, app restarts and repeat scans cannot start the same number twice.
+2. **Read the item list.** [On-device text recognition](apps/mobile/README.md#on-device-receipts) needs only item names and positive whole quantities. Skip unreadable rows and ambiguous products or sizes. Keep clear off-catalog items on this order with `product_id: null`.
+3. **Start packing.** With at least one usable item, the phone assigns a local number such as `S1` and saves the order in SQLite. Printed order numbers and footers are optional. The checklist total includes only the items the app could read.
+4. **Wait for the next receipt.** After verification the phone stops reading labels, clears the active order and waits for the receipt to leave view. Presenting the same receipt again starts a new order.
 
-### If the receipt is incomplete or ambiguous
+### If items are missing
 
-Keep the order empty. Never skip an uncertain line or guess a variant. For example, “Cola” with two possible catalog sizes needs clarification. Ask the packer to reposition the receipt for another photo. If the entire order is available in the catalog, the packer can also enter it by hand. The same duplicate checks apply.
+Check the list against the paper before packing. For example, “Cola” with two possible catalog sizes is skipped. Cancel and rescan if needed. If no rows are usable, the phone stays on the scan screen. Manual entry requires an unused order number and valid catalog items.
 
 ### Check legibility in the first two hours
 
-At chest height a 960-pixel packing frame covers about 80 cm of counter, leaving roughly 3 pixels per 2–3 mm character. That estimate is why the app takes a separate still. Print the demo order at 10, 14, 18 and 24 pt, photograph each from the mount and use the smallest size that reliably gives the correct number and every line.
+At chest height a 960-pixel packing frame covers about 80 cm of counter, leaving roughly 3 pixels per 2–3 mm character. That estimate is why the app takes a separate still. Print the demo order at 10, 14, 18 and 24 pt, photograph each from the mount and use the smallest size that reliably gives every item and quantity.
 
 ---
 
@@ -356,8 +356,8 @@ Packing also turns to portrait. The camera sits above the remaining list, and al
 | Waiting for an order | Place receipt beside bag | — |
 | Reading receipt | Reading receipt… | — |
 | New order | Order number, total and checklist | — |
-| Incomplete or ambiguous receipt | Reposition receipt, with manual entry available | — |
-| Previously packed receipt | Waiting for next receipt | — |
+| No readable items | Reposition receipt, with manual entry available | — |
+| Previous receipt still in view | Waiting for next receipt | — |
 | Correct item | Updated count and product name | Light |
 | Wrong or extra item | Red, full-screen warning | Heavy |
 | Missing item reminder | Orange banner with the missing items | — |
@@ -426,16 +426,16 @@ The [REST](contracts/api.md) and [WebSocket](contracts/ws-packing.md) drafts des
 
 ### P0 receipt checks
 
-Use photos in `fixtures/receipts/` and rehearse on the mount. Print a different order number for each run in the same session.
+Use photos in `fixtures/receipts/` and rehearse on the mount.
 
 | Scenario | Expected result |
 |---|---|
 | Place receipt #1042 beside the bag | All five lines in the order at 0/5 and live packing frames without a tap |
 | Read #1044 with Fanta absent from the catalog | All five items at 0/5, no catalog change |
 | Read two off-catalog sizes and restart the app | Distinct stable line IDs, quantities and variants preserved. Confirming one leaves the other outstanding. |
-| Obscure the order number, crop a line or use an ambiguous variant | No order or packing frames. Repositioning triggers a fresh read. Manual fallback starts the complete order if needed. |
+| Frame only the item list, crop a line or use an ambiguous variant | The checklist contains only readable, unambiguous items. If none remain, rescan or enter the order manually. |
 | Retry a read or resume during packing | Same order and counts |
-| Leave #1042 in view after verification, then present it again | No second order |
+| Leave #1042 in view after verification | No second order until the paper leaves view |
 | Replace it with #1043 | A new checklist with zero packed items in the same session |
 
 ### The clip set
@@ -469,8 +469,8 @@ Use scripted observations for automatic packing rules, including late results, c
 | Orders verified with a wrong or missing item, across the clips | 0 |
 | Time from item over the bag to on-screen alert | Under 5 seconds. Estimate at hour 2 and verify during live rehearsals. |
 | Menu import, products found on the demo screenshots | At least 90% |
-| Readable receipts at the calibrated type size | Correct order number, products, variants and quantities on every prepared receipt |
-| Partial or duplicate orders started in receipt checks | 0 |
+| Readable receipts at the calibrated type size | Correct products, variants and quantities on every prepared receipt |
+| Empty orders or duplicate starts while the paper stays in view | 0 |
 
 These are targets to check, not results. The measured clip results go in the pitch.
 
@@ -482,7 +482,7 @@ These are targets to check, not results. The measured clip results go in the pit
 |---|---|
 | The mount is late or swings too much | The same app with the phone on a stand at chest height |
 | Labels are unreadable or the camera stops | Check packaging by hand. Tap each row or use Finish to confirm the remaining items. |
-| The receipt is unreadable or ambiguous | Reposition and rescan. Manual entry is available for a complete catalog order. |
+| The phone cannot read any items | Reposition and rescan. Manual entry is available for a complete catalog order. |
 | A clearly printed product is absent from the catalog | Keep it on the checklist and ask the packer to confirm it. |
 | Menu import fails | Retake the unreadable page or enter products manually. |
 | AirPlay fails | USB cable and QuickTime Player, New Movie Recording, with the iPhone as the camera |

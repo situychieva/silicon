@@ -5,7 +5,7 @@ import '../../packing/domain/engine/receipt.dart';
 import '../domain/receipt_parser.dart';
 import 'local_ocr.dart';
 
-/// Preserve uncertain rows so the parser can reject unreadable order items.
+/// Keep uncertain rows in place so the parser can skip broken item pairs.
 Future<ReceiptRead> readLocalReceipt({
   required Uint8List jpeg,
   required List<CatalogProduct> catalog,

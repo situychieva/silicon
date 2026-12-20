@@ -455,7 +455,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         ? ('Next receipt', 'Take the previous receipt away')
         : (
             'Scan receipt',
-            'Frame the order number, items and total. Hold steady for automatic capture.',
+            'Frame the item names and quantities. Hold steady for automatic capture.',
           );
     final frameColor = failed
         ? PackColors.wrong
