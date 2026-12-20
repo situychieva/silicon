@@ -40,8 +40,8 @@ class PackLogoMark extends StatelessWidget {
   }
 }
 
-/// The app icon as a rounded tile: the takeout bag with a check seal on paper
-/// yellow (`assets/images/app_icon.png`, rendered by
+/// The app icon as a rounded tile: the takeout bag printed with the mark on
+/// paper yellow (`assets/images/app_icon.png`, rendered by
 /// `tool/generate_brand_assets.sh`).
 class PackLogoBadge extends StatelessWidget {
   const PackLogoBadge({super.key, this.size = 76, this.showShadow = true});

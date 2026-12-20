@@ -1,19 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
-  <!-- The website's takeout-bag mascot, simplified to read at 20pt, with the
-       check seal from the site's "Order checked" card. Paper yellow #FFE483,
-       ink #141414, cream #FFFAF0. -->
+  <!-- A takeout paper bag (zigzag top, as in the website's illustrations)
+       printed with the PackCheck mark. Paper yellow #FFE483, ink #141414,
+       cream #FFFAF0. -->
   <rect width="1024" height="1024" fill="#FFE483"/>
-  <g transform="translate(-46 -26)">
-    <g transform="rotate(-4 500 560)">
-      <path d="M300 262 L716 262 L772 858 L244 858 Z" fill="#FFFAF0" stroke="#141414" stroke-width="42" stroke-linejoin="round"/>
-      <path d="M300 344 L341.6 384 L383.2 344 L424.8 384 L466.4 344 L508 384 L549.6 344 L591.2 384 L632.8 344 L674.4 384 L716 344" fill="none" stroke="#141414" stroke-width="34" stroke-linejoin="round" stroke-linecap="round"/>
-      <g fill="#141414">
-        <ellipse cx="430" cy="540" rx="32" ry="50"/>
-        <ellipse cx="590" cy="540" rx="32" ry="50"/>
-        <path d="M396 630 Q510 656 624 630 Q610 770 510 770 Q410 770 396 630 Z"/>
-      </g>
+  <g transform="translate(0 -44)">
+  <path d="M290 250 L734 250 L782 862 L242 862 Z" fill="#FFFAF0" stroke="#141414" stroke-width="42" stroke-linejoin="round"/>
+    <path d="M290 334 L334.4 376 L378.8 334 L423.2 376 L467.6 334 L512 376 L556.4 334 L600.8 376 L645.2 334 L689.6 376 L734 334" fill="none" stroke="#141414" stroke-width="34" stroke-linejoin="round" stroke-linecap="round"/>
+    <g transform="translate(512 618) scale(9) translate(-20 -20)">
+      <path d="M20 2v36M2 20h36M7 7l26 26M7 33 33 7" fill="none" stroke="#141414" stroke-width="4.8"/>
     </g>
-    <circle cx="760" cy="790" r="136" fill="#141414" stroke="#FFE483" stroke-width="32"/>
-    <path d="M698 792 L744 836 L826 748" fill="none" stroke="#FFE483" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

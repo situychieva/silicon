@@ -4,8 +4,8 @@ set -euo pipefail
 # Regenerates the iOS AppIcon and LaunchImage, and the Android launcher &
 # adaptive foreground icons, from the master SVGs in assets/branding/.
 # The artwork follows the website (packcheck-blush.vercel.app): the icon is
-# its takeout-bag mascot with a check seal on paper yellow, and the launch
-# screens show its ink mark. assets/images/app_icon.png is the in-app copy of
+# a takeout bag printed with the ink mark on paper yellow, and the launch
+# screens show the mark alone. assets/images/app_icon.png is the in-app copy of
 # the icon (PackLogoBadge).
 # Requires: rsvg-convert (librsvg) and python3 with Pillow (PIL).
 
