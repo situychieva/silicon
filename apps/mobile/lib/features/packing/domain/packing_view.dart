@@ -22,14 +22,13 @@ final class ScanView extends PackingView {
   final bool afterOrder;
 }
 
-/// The active order's checklist next to the bag camera.
+/// The active order's checklist over the live camera.
 final class ChecklistView extends PackingView {
   const ChecklistView({
     required this.orderNumber,
     required this.lines,
     required this.caption,
     this.receiptWarning,
-    this.inHand,
   });
 
   final String orderNumber;
@@ -43,21 +42,12 @@ final class ChecklistView extends PackingView {
   /// Independent of temporary camera hints and packing reminders.
   final String? receiptWarning;
 
-  /// Product recognized in the packer's hand but not yet in the bag.
-  final ProductRef? inHand;
-
   OrderProgress get progress => OrderProgress.ofLines(orderNumber, lines);
 
   /// Unfinished lines in receipt order. Completed lines drop off.
   List<ChecklistLine> get remaining => [
     for (final line in lines)
       if (!line.done) line,
-  ];
-
-  /// One entry per packed unit, used to draw the bag.
-  List<ProductRef> get packedUnits => [
-    for (final line in lines)
-      for (var i = 0; i < line.packed; i++) line.product,
   ];
 }
 
