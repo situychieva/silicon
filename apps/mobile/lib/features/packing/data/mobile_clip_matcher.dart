@@ -24,43 +24,47 @@ Float32List _normalize(Float32List vector) {
   return vector;
 }
 
-class MobileClipMatcher {
-  MobileClipMatcher({this.open = MobileClipEncoder.open});
+/// Shared by catalog saves and packing sessions. SQLite holds the vectors,
+/// so a finished save job need not keep the model or any images in memory.
+class MobileClipIndex {
+  MobileClipIndex({this.open = MobileClipEncoder.open});
   final Future<ClipEncoder> Function() open;
-  ClipEncoder? _encoder;
-  final _catalog = <int, List<Float32List>>{};
-  bool _ready = false, _busy = false, _closed = false;
-  bool get ready => _ready && !_closed;
-  bool get busy => _busy;
+  Future<void> _pending = Future.value();
 
-  /// Publish only the complete index. A partial catalog would artificially
-  /// increase the winner's lead over similar, still unindexed products.
-  Future<void> prepare(PackingStore store, List<CatalogReference> refs) async {
-    _busy = true;
+  Future<void> cachePhotos(PackingStore store, List<String> crops) {
+    if (crops.isEmpty) return _pending;
+    // Serializing saves also lets packing join a build already in progress.
+    _pending = _pending.then((_) => _cachePhotos(store, crops)).catchError((
+      Object error,
+    ) {
+      // The catalog is already saved. Packing retries any missing views.
+      debugPrint('MobileCLIP photo indexing deferred: $error');
+    });
+    return _pending;
+  }
+
+  Future<void> _cachePhotos(PackingStore store, List<String> crops) async {
+    final encoder = await open();
     try {
-      _encoder = await open();
-      for (final ref in refs) {
-        for (final crop in ref.crops) {
-          if (_closed) return;
-          final views = await _views(store, crop);
-          if (_closed) return;
-          (_catalog[ref.product.id] ??= []).addAll(views);
-        }
+      for (final crop in crops) {
+        await _views(store, crop, encoder);
       }
-      _ready = _catalog.isNotEmpty;
-    } catch (error) {
-      debugPrint('MobileCLIP index unavailable, using color matching: $error');
     } finally {
-      _finish();
+      await encoder.close();
     }
   }
 
-  Future<List<Float32List>> _views(PackingStore store, String crop) async {
+  Future<List<Float32List>> _views(
+    PackingStore store,
+    String crop,
+    ClipEncoder encoder, {
+    bool Function()? cancelled,
+  }) async {
     final jpeg = await store.photo(crop);
     // Bump the version for any change to pixels, weights or vector layout.
-    final key = '$clipModel-zoom5-v1-${sha256.convert(jpeg)}';
+    final key = '$clipModel-zoom5-rotate4-v1-${sha256.convert(jpeg)}';
     final cached = await store.embeddings(crop, key);
-    final length = clipDimensions * clipZooms.length;
+    final length = clipDimensions * clipViewCount;
     if (cached != null &&
         cached.length == length * Float32List.bytesPerElement) {
       final vectors = _split(
@@ -76,8 +80,8 @@ class MobileClipMatcher {
     final packed = Float32List(length);
     final inputs = await compute(clipPhotoInputs, jpeg);
     for (final (i, input) in inputs.indexed) {
-      if (_closed) return [];
-      final vector = _normalize(await _encoder!.encode(input));
+      if (cancelled?.call() ?? false) return [];
+      final vector = _normalize(await encoder.encode(input));
       packed.setAll(i * clipDimensions, vector);
     }
     await store.saveEmbeddings(crop, key, packed.buffer.asUint8List());
@@ -88,6 +92,49 @@ class MobileClipMatcher {
     for (var i = 0; i < packed.length; i += clipDimensions)
       Float32List.sublistView(packed, i, i + clipDimensions),
   ];
+}
+
+class MobileClipMatcher {
+  MobileClipMatcher({
+    Future<ClipEncoder> Function() open = MobileClipEncoder.open,
+  }) : this.withIndex(MobileClipIndex(open: open));
+  MobileClipMatcher.withIndex(this._index);
+  final MobileClipIndex _index;
+  ClipEncoder? _encoder;
+  final _catalog = <int, List<Float32List>>{};
+  bool _ready = false, _busy = false, _closed = false;
+  bool get ready => _ready && !_closed;
+  bool get busy => _busy;
+
+  /// Publish only the complete index. A partial catalog would artificially
+  /// increase the winner's lead over similar, still unindexed products.
+  Future<void> prepare(PackingStore store, List<CatalogReference> refs) async {
+    _busy = true;
+    try {
+      await _index._pending;
+      if (_closed) return;
+      final encoder = await _index.open();
+      _encoder = encoder;
+      for (final ref in refs) {
+        for (final crop in ref.crops) {
+          if (_closed) return;
+          final views = await _index._views(
+            store,
+            crop,
+            encoder,
+            cancelled: () => _closed,
+          );
+          if (_closed) return;
+          (_catalog[ref.product.id] ??= []).addAll(views);
+        }
+      }
+      _ready = _catalog.isNotEmpty;
+    } catch (error) {
+      debugPrint('MobileCLIP index unavailable, using color matching: $error');
+    } finally {
+      _finish();
+    }
+  }
 
   Future<List<ClipHit>> shortlist(FrameBuffer frame, int rotation) async {
     if (!ready || _busy) return [];

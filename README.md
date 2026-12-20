@@ -224,7 +224,7 @@ With caching disabled for all requests, the same token counts would cost about $
 
 ### On-device catalog matching
 
-The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package matching. It stores five embeddings per catalog photo on the phone, one for the original center crop and four for zoom variations. The standard build uses color and edge matching.
+The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package matching. After a catalog save, the phone builds nine embeddings per new photo in the background from the center crop, four zoom levels and four rotations. The standard build uses color and edge matching.
 
 During packing, the encoder compares the center of the frame with the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. It ranks products by their closest view and keeps the top three distinct products. A clear winner across two recent frames counts one unit on a matching unfinished line. Open checks still block verification. See the [evaluation plan](docs/mobile-plan.md#7-on-device-catalog-matching).
 

@@ -87,6 +87,18 @@ void main() {
     await waitFor('Start packing');
     expect(await store.merchant(), isEmpty);
     expect((await store.products()).single.name, 'Burger');
+    // No packing session has opened yet. Saving a new angle should already
+    // have started indexing in the research build only.
+    if (const bool.fromEnvironment('MOBILECLIP')) {
+      for (var attempt = 0; attempt < 200; attempt++) {
+        if ((await store.db.query('package_embeddings')).isNotEmpty) break;
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final row = (await store.db.query('package_embeddings')).single;
+      expect(row['vectors'], hasLength(9 * 512 * 4));
+    } else {
+      expect(await store.db.query('package_embeddings'), isEmpty);
+    }
     await tap('Restaurant & menu');
     await waitFor('Burger');
     await tester.tap(find.byTooltip('Manage packaging photos'));
