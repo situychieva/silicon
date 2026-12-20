@@ -22,6 +22,74 @@ LabelOutcome read(
 );
 
 void main() {
+  group('visible labels', () {
+    final lines = order1044().lines;
+    String? hint(List<String> rows) =>
+        matchVisibleLabel(rows, demoCatalog.values, lines);
+
+    test('accepts a name fragment or a label surrounded by other text', () {
+      expect(hint(['FRIES']), 'Label matches French fries');
+      expect(hint(['Fresh French fries today']), 'Label matches French fries');
+      expect(hint(['Fanta']), 'Label matches Fanta Orange 0.5 L');
+      expect(hint(['cola']), 'Not ordered · Coca-Cola 0.5 L');
+      expect(
+        matchVisibleLabel(
+          ['fries'],
+          demoCatalog.values,
+          [lines[1].withPacked(1)],
+        ),
+        'Already packed · French fries',
+      );
+    });
+
+    test('keeps exact matches and rejects ambiguous partial names', () {
+      final catalog = [
+        ...demoCatalog.values,
+        const CatalogProduct(id: 20, name: 'French fries with cheese'),
+        const CatalogProduct(id: 21, name: 'Fanta Orange', variant: '1 L'),
+      ];
+      String? match(String row) => matchVisibleLabel([row], catalog, lines);
+      expect(match('French fries'), 'Label matches French fries');
+      expect(match('fries'), isNull);
+      expect(match('Fanta Orange'), isNull);
+      expect(match('Fanta 500 ml'), 'Label matches Fanta Orange 0.5 L');
+      expect(match('Fanta 1 L'), 'Not ordered · Fanta Orange 1 L');
+      expect(
+        matchVisibleLabel(['Fanta', '500 ml'], catalog, lines),
+        'Label matches Fanta Orange 0.5 L',
+      );
+    });
+
+    test('size codes and numbers alone cannot identify a receipt item', () {
+      const items = [
+        OrderLine(lineId: 1, productId: null, name: 'FRI M', expected: 1),
+        OrderLine(
+          lineId: 2,
+          productId: null,
+          name: 'FANTA 0.5 PET',
+          expected: 1,
+        ),
+      ];
+      expect(matchVisibleLabel(['M'], [], items), isNull);
+      expect(matchVisibleLabel(['0.5'], [], items), isNull);
+      expect(matchVisibleLabel(['FRI'], [], items), 'Label matches FRI M');
+    });
+
+    test('ignores noise, conflicting labels and multiple products', () {
+      for (final row in [
+        '500 ml',
+        'apple pieces',
+        'Fanta 1 L',
+        'Fanta Grape 500 ml',
+      ]) {
+        expect(hint([row]), isNull, reason: row);
+      }
+      expect(hint(['Fanta', '1 L']), isNull);
+      expect(hint(['fries', 'nuggets']), isNull);
+      expect(hint(['French fries', 'nuggets']), isNull);
+    });
+  });
+
   test('500 ml matches the 0.5 L off-catalog line', () {
     expect(
       read('Fanta Orange', '500 ml'),

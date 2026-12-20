@@ -160,7 +160,7 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 ### How it works
 
 1. During an active order the phone samples up to two JPEGs per second from the camera. Replay uses selected photos in order. Only one label read runs at a time.
-2. The phone looks for a whole row of text matching one known product and variant in two consecutive frames. It can show a label match, a warning for a catalog product outside the order, or a reminder that a line is already complete.
+2. The phone looks for the same product in two consecutive frames. A partial name like “fries” can identify “French fries” if only one product fits. Extra text around the name is fine. The phone can show a label match, a warning for a catalog product outside the order, or a reminder that a line is already complete.
 3. Text can be visible on a package, a receipt or the counter. Only packer confirmation changes counts. A failed scan or disappearing label never counts as a drop.
 
 ### Off-catalog items (P0)
