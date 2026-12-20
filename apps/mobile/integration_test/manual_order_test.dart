@@ -146,10 +146,9 @@ void main() {
 
     await tap('Replay packing photos');
     await tap('Manual order');
-    await tester.enterText(find.byType(TextField), '1043');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.add).first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '1043');
     await tap('Start order');
     await tap('Select photos');
     await waitFor('Label matches Test burger');
