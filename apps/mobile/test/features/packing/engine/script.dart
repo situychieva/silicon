@@ -1,4 +1,5 @@
-import 'package:packcheck/features/packing/domain/engine/observation.dart';
+import '../../../support/bag_scene.dart';
+
 import 'package:packcheck/features/packing/domain/engine/order.dart';
 import 'package:packcheck/features/packing/domain/engine/packing_engine.dart';
 
@@ -59,15 +60,13 @@ EngineSnapshot order1044() => EngineSnapshot(
 
 final t0 = DateTime.utc(2026, 12, 19, 12);
 
-/// Feeds scripted observations at two analyzed frames per second and keeps
-/// every effect for assertions.
+/// Ten observations per second with small camera translations.
 class Run {
-  Run(EngineSnapshot order, {PackingRules rules = const PackingRules()})
+  Run(EngineSnapshot order)
     : engine = PackingEngine(
         snapshot: order,
         catalog: demoCatalog,
         startedAt: t0,
-        rules: rules,
       );
 
   final PackingEngine engine;
@@ -75,59 +74,50 @@ class Run {
   int seq = 0;
   DateTime now = t0;
 
-  static const step = Duration(milliseconds: 500);
-
-  List<PackingEffect> frame({
-    List<int> hands = const [],
-    bool unknown = false,
-    bool overBag = false,
-    bool bagVisible = true,
-    bool blocked = false,
-  }) {
+  void frame(Pose pose, {ProductIdentity? item, DateTime? capturedAt}) {
+    now = now.add(const Duration(milliseconds: 100));
     seq++;
-    now = now.add(step);
-    final out = engine.observe(
-      FrameObservation(
-        seq: seq,
-        capturedAt: now,
-        itemsInHands: hands,
-        unknownItemInHands: unknown,
-        handOverBag: overBag,
-        bagVisible: bagVisible,
-        viewBlocked: blocked,
+    effects.addAll(
+      engine.observe(
+        scene(now, pose, dx: seq % 4, dy: -(seq % 5)),
+        match: item == null
+            ? null
+            : (at: capturedAt ?? now, region: packageRegion, item: item),
       ),
     );
-    effects.addAll(out);
-    return out;
   }
 
-  void frames(int n, {List<int> hands = const [], bool overBag = false}) {
-    for (var i = 0; i < n; i++) {
-      frame(hands: hands, overBag: overBag);
+  void play(List<Pose> poses) {
+    for (final pose in poses) {
+      frame(pose);
     }
   }
 
-  List<PackingEffect> failed() {
-    seq++;
-    now = now.add(step);
-    final out = engine.frameFailed(seq, now);
-    effects.addAll(out);
-    return out;
+  void hold([int? productId]) {
+    frame(Pose.held);
+    if (productId != null) {
+      identify((
+        productId: productId,
+        lineId: engine.lineForProduct(productId)?.lineId,
+        label: demoCatalog[productId]!.label,
+      ));
+    }
   }
 
-  /// Pick up, bring over the bag, let go: the normal way to pack one item.
+  void identify(ProductIdentity item, {DateTime? at}) {
+    frame(Pose.held, item: item, capturedAt: at);
+    frame(Pose.gripped);
+  }
+
   void pack(int productId) {
-    frames(2, hands: [productId]);
-    frame(hands: [productId], overBag: true);
-    frames(2);
+    hold(productId);
+    play(entry);
   }
 
-  /// Wait without frames (timers only).
-  List<PackingEffect> wait(Duration d) {
-    now = now.add(d);
-    final out = engine.tick(now);
-    effects.addAll(out);
-    return out;
+  void idle(int count, {Pose pose = Pose.empty}) {
+    for (var i = 0; i < count; i++) {
+      frame(pose);
+    }
   }
 
   int packed(int lineId) =>

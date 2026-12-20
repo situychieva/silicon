@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:packcheck/features/packing/application/providers.dart';
 import 'package:packcheck/features/packing/application/session.dart';
+import 'package:packcheck/features/packing/data/frame_buffer.dart';
+import 'package:packcheck/features/packing/data/mobile_clip_matcher.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
+import 'package:packcheck/features/packing/domain/engine/order.dart';
 import 'package:packcheck/features/packing/domain/engine/packing_engine.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:packcheck/features/packing/ui/checklist_screen.dart';
@@ -12,9 +15,38 @@ import 'package:packcheck/features/packing/ui/live_screen.dart';
 import 'package:packcheck/features/packing/ui/packing_parts.dart';
 import 'package:packcheck/features/packing/ui/status_screen.dart';
 
+import '../../support/bag_scene.dart';
 import '../../support/mock_ocr.dart';
 
+class _Matcher extends MobileClipMatcher {
+  int? id;
+  @override
+  bool get ready => true;
+  @override
+  Future<void> prepare(PackingStore store, List<CatalogReference> refs) async {}
+  @override
+  Future<List<ClipHit>> shortlist(FrameBuffer frame, int rotation) async => [
+    if (id != null) (id: id!, score: 1.0),
+  ];
+}
+
 class _Store extends Fake implements PackingStore {
+  @override
+  Future<List<SavedOrder>> orders({required bool active}) async => [];
+  @override
+  Future<Set<String>> used() async => {};
+  @override
+  Future<List<CatalogReference>> references() async => [
+    for (var i = 0; i <= 20; i++)
+      CatalogReference(
+        product: CatalogProduct(
+          id: i + 1,
+          name: i == 20 ? 'Cola 1 L' : 'Product ${String.fromCharCode(65 + i)}',
+        ),
+        crops: const ['photo.jpg'],
+      ),
+  ];
+
   @override
   Future<void> save(
     EngineSnapshot snapshot, {
@@ -93,6 +125,49 @@ void main() {
 
     expect(find.text('Scan receipt'), findsOneWidget);
     expect(find.byKey(const Key('scan-panel')), findsOneWidget);
+  });
+
+  testWidgets('Review can remove a packed unit before verification', (
+    tester,
+  ) async {
+    _useLandscapePhone(tester, size: const Size(393, 852));
+    const wake =
+        'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+    tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+      wake,
+      (_) async => const StandardMessageCodec().encodeMessage([]),
+    );
+    final store = _Store();
+    final session = PackingSession(store, (_) {})..ready = true;
+    mockOcr((_) async => boxes(['1 x Burger', '1 x Fries']));
+    await session.scan(() async => Uint8List(1));
+    session.pause('Camera unavailable');
+    session.finish();
+    session.correct(
+      session.checks.first.id,
+      lineId: session.lines.first.lineId,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          storeProvider.overrideWith((_) async => store),
+          sessionProvider.overrideWith((_) => session),
+        ],
+        child: const MaterialApp(home: LiveScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove a packed item'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 packed'), findsOneWidget);
+    await tester.tap(find.text('Remove one'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove one'), findsNothing);
+    expect(session.lines.first.packed, 0);
+    await tester.tap(find.text('Keep packing'));
+    await tester.pumpAndSettle();
+    expect(_progressText(tester), '0/2 packed');
+    await tester.pumpWidget(const SizedBox());
   });
 
   group('receipt frame', () {
@@ -198,7 +273,9 @@ void main() {
         (_) async => const StandardMessageCodec().encodeMessage([]),
       );
       final store = _Store();
-      final session = PackingSession(store, (_) {})..ready = true;
+      final matcher = _Matcher();
+      final session = PackingSession(store, (_) {}, mobileClip: matcher);
+      await session.load();
       mockOcr(
         (_) async => [
           for (var i = 0; i < 20; i++)
@@ -213,10 +290,25 @@ void main() {
       var at = DateTime.now();
       Future<void> show(String label) async {
         session.resume();
-        mockOcr((_) async => boxes([label]));
-        for (var i = 0; i < 2; i++) {
-          at = at.add(const Duration(milliseconds: 500));
-          await session.frame(Uint8List(1), at);
+        matcher.id = session.lines
+            .where((l) => l.label == label)
+            .firstOrNull
+            ?.productId;
+        const image = FrameBuffer(
+          width: 1,
+          height: 1,
+          format: FrameFormat.bgra8888,
+          planes: [],
+        );
+        for (final pose
+            in label.isEmpty
+                ? [Pose.empty]
+                : [Pose.held, Pose.held, ...entry]) {
+          at = at.add(const Duration(milliseconds: 100));
+          final match = pose == Pose.held
+              ? await session.cameraPackage(image, 0, at)
+              : null;
+          session.observeBag(scene(at, pose), match: match);
         }
         if (session.active) session.pause('Camera unavailable');
       }

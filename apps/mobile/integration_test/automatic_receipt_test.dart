@@ -1,8 +1,6 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:camera_platform_interface/camera_platform_interface.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -13,90 +11,11 @@ import 'package:packcheck/features/packing/ui/checklist_screen.dart';
 import 'package:packcheck/features/packing/ui/live_screen.dart';
 import 'package:sqflite/sqflite.dart';
 
-/// Feed the real scanner a preview and still on simulators without a camera.
-/// Capture, native OCR, validation, persistence and the view change run normally.
-class _ReceiptCamera extends CameraPlatform {
-  _ReceiptCamera(this.photo);
-  final File photo;
-  final frames = StreamController<CameraImageData>.broadcast();
-  int captures = 0;
-
-  @override
-  Future<List<CameraDescription>> availableCameras() async => [
-    const CameraDescription(
-      name: 'test',
-      lensDirection: CameraLensDirection.back,
-      sensorOrientation: 0,
-    ),
-  ];
-
-  @override
-  Future<int> createCameraWithSettings(
-    CameraDescription camera,
-    MediaSettings settings,
-  ) async => 1;
-
-  @override
-  Future<void> initializeCamera(
-    int id, {
-    ImageFormatGroup? imageFormatGroup,
-  }) async {}
-
-  @override
-  Stream<CameraInitializedEvent> onCameraInitialized(int id) => Stream.value(
-    CameraInitializedEvent(
-      id,
-      1200,
-      900,
-      ExposureMode.auto,
-      false,
-      FocusMode.auto,
-      false,
-    ),
-  );
-
-  @override
-  Stream<CameraErrorEvent> onCameraError(int id) =>
-      StreamController<CameraErrorEvent>().stream;
-
-  @override
-  Stream<DeviceOrientationChangedEvent> onDeviceOrientationChanged() =>
-      const Stream.empty();
-
-  @override
-  Future<void> lockCaptureOrientation(
-    int id,
-    DeviceOrientation orientation,
-  ) async {}
-
-  @override
-  Future<void> setFlashMode(int id, FlashMode mode) async {}
-
-  @override
-  bool supportsImageStreaming() => true;
-
-  @override
-  Stream<CameraImageData> onStreamedFrameAvailable(
-    int id, {
-    CameraImageStreamOptions? options,
-  }) => frames.stream;
-
-  @override
-  Widget buildPreview(int id) => const SizedBox.expand();
-
-  @override
-  Future<XFile> takePicture(int id) async {
-    captures++;
-    return XFile(photo.path);
-  }
-
-  @override
-  Future<void> dispose(int id) async {}
-}
+import 'test_camera.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('receipt to verified order without a tap or a catalog', (
+  testWidgets('receipt without a catalog requires manual review', (
     tester,
   ) async {
     final root = await Directory.systemTemp.createTemp('automatic_receipt');
@@ -135,7 +54,7 @@ void main() {
     final paper = printLabel('2 x Apple pie');
     final frame = preview(paper);
     final original = CameraPlatform.instance;
-    final camera = _ReceiptCamera(
+    final camera = TestCamera(
       await File('${root.path}/receipt.jpg').writeAsBytes(img.encodeJpg(paper)),
     );
     CameraPlatform.instance = camera;
@@ -176,10 +95,15 @@ void main() {
     await present(frame, 4);
     expect(find.text('0/2 packed'), findsOneWidget);
     final pie = preview(printLabel('Apple pie'));
-    await present(pie, 7);
-    expect(find.text('1/2 packed'), findsOneWidget);
-    await present(preview(printLabel('')), 7);
-    await present(pie, 7);
+    await present(pie, 3);
+    expect(find.text('Manual review'), findsOneWidget);
+    expect(find.text('0/2 packed'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Review'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.add_task));
+      await tester.pumpAndSettle();
+    }
     expect(find.text('Order verified'), findsOneWidget);
     expect((await store.orders(active: false)).single.snapshot.packedUnits, 2);
     expect(camera.captures, 1);

@@ -1,6 +1,6 @@
 # PackCheck — Mobile plan (Flutter)
 
-The [mobile app](../apps/mobile/README.md) runs the entire packing session on the phone. Receipts, menu pages and live frames use native text recognition. Packaging photos stay in app storage. A laptop is optional for screen mirroring.
+The [mobile app](../apps/mobile/README.md) runs the entire packing session on the phone. Receipts and menu pages use native text recognition. Only the MobileCLIP research build supports automatic package counting. Packaging photos stay in app storage. A laptop is optional for screen mirroring.
 
 ## 0. Working rules
 
@@ -39,16 +39,17 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 1. Open the local session. If there is an active order, restore its number, line IDs, quantities, counts and unresolved checks from SQLite. Skip the receipt scan on resume.
 2. Otherwise show "Scan receipt". When a receipt settles in the preview, capture one full-resolution JPEG and run [local receipt OCR](../apps/mobile/README.md#on-device-receipts) without uploading the still. Pause further scans until it finishes. Discard replies from abandoned scans.
 3. Read the [item list](../README.md#7-order-source) locally. Skip unclear rows and ambiguous matches. Ask for a rescan or manual entry if no usable items remain.
-4. Assign each scan a local number. Manual orders require an unused number and valid catalog items. Save the active order and reserve its number in the same transaction. Show the number and total readable units on the checklist. Begin checking package labels.
-5. On verification, stop label checks, clear the active order and retain its used number. Show success and wait for the old receipt to leave view before scanning again.
+4. Assign each scan a local number. Manual orders require an unused number and valid catalog items. Save the active order and reserve its number in the same transaction. Show the number and total readable units on the checklist.
+5. On verification, stop matching packages, clear the active order and retain its used number. Show success and wait for the old receipt to leave view before scanning again.
 
-### Live labels and recovery
+### Live packages and recovery
 
-- Compare color and edge maps with the entire local photo catalog up to ten times per second. Two clear matches less than 700 ms apart identify a package. See the [video regression](../apps/mobile/README.md#replay-the-six-package-regression).
-- Sample up to two JPEGs per second for local OCR. Two consecutive exact matches less than two seconds apart identify a catalog or off-catalog line. Ignore receipt details, ambiguous names and conflicting sizes. Partial matches only prompt the packer to show the full label.
-- Count one unit of an unfinished line per appearance, including hidden lines. A photo match and OCR of the same package share one count. Allow another unit of the same line after 2.5 seconds out of view. A camera stall or matcher switch alone cannot rearm it.
+- Use **Review** for all items in ordinary builds. In research builds, show **Preparing MobileCLIP** while indexing and warming up, **MobileCLIP · Auto-count** when eligible, and **Manual review** if initialization or inference fails or no remaining line has a usable photo.
+- Process the first fresh camera frame at least 98 ms after the previous sample when the encoder is free. Compare the central 60% square against all photographed products. Both matches must be fresh and less than 700 ms apart. Require a cosine score of at least 0.71 and a lead of at least 0.06.
+- A stable match starts the [offline detector](../apps/mobile/README.md#offline-bag-entry-prototype) on that capture. YOLOE checks the bag and hand only during the transfer. One tracker follows the recognized crop behind the front fold. A confirmed release advances the line, including hidden lines. Identical units require at least 2.5 seconds of clear camera observations and a new transfer.
+- Stop tracking after release. Confirm wrong or extra items after putting them back. Reverse a count before verification with **Review → Remove a packed item → Remove one**.
 - Save counts and open checks locally. Discard stale results after interruptions, corrections and order changes. **Review** remains available for missed items and camera failures. Check the bag after a long interruption.
-- Verify automatically once all quantities are complete and no checks remain. The [packing engine](../README.md#the-rules) also supports scripted hand and bag observations. The camera cannot detect bag entry.
+- Verify automatically once all quantities are complete and no checks or transfers remain. Live and simulated observations use the same [packing rules](../README.md#the-rules).
 
 ### Off-catalog items and corrections
 
@@ -70,9 +71,9 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | 1 | Private iPhone setup | Check signing and permissions. Check native OCR with a generated JPEG. | 0–2h |
 | 2 | Camera and data | Test full-resolution stills then 4 fps JPEG capture at about 960 px. Time local OCR and an on-screen test alert. Set up SQLite and prepare scripted observations in parallel. | 0–2h |
 | 8 | Packing shell and receipt | Landscape preview, wakelock, session recovery, automatic capture, read, validation and duplicate guard. Add rescan and manual entry after the first match. | 2–5h, fallback 5–11h |
-| 9 | Frame analysis | Camera frames, local label matching, interruption and recovery. | 2–5h |
+| 9 | Frame analysis | Camera frames, MobileCLIP photo matching, interruption and recovery. | 2–5h |
 | 10 | Live checklist | Dart counting and Riverpod views. Show progress for the whole order and reveal unfinished rows in receipt order with "+N more" for overflow. | 2–5h |
-| 11 | Alerts and feedback | Wrong, extra, missing, unknown and blocked-view rules, label checks, full-screen alerts and haptics. | 5–11h |
+| 11 | Alerts and feedback | Wrong, extra, missing, unknown and blocked-view rules, full-screen alerts and haptics. | 5–11h |
 | 12 | Verification loop | Optional review, corrections, automatic verification, success screen and reset. Exercise restart and late responses. | 5–11h |
 | 3 | Restaurant setup | Store the restaurant name locally and route to import or inventory. | 11–15h |
 | 4 | Menu image batch | Mix gallery screenshots and camera photos. Show thumbnails, remove, retake and add pages. | 11–15h |
@@ -91,20 +92,20 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | Risk | Mitigation |
 |---|---|
 | JPEG encoding is too slow | Measure in an isolate on the phone in the first two hours. Try a Swift encoder through a method channel if needed. |
-| Label text is missing or ambiguous | Show the full label or use **Review** for a missed item. |
+| A photo is missing or a match is ambiguous | Use **Review** to confirm the item. |
 | OCR or camera fails | Show Retry and keep manual entry and **Review** available. |
 | iOS signing | Confirm the bundle ID and team on the demo device in the first two hours. |
 
 ## 6. Mobile acceptance checklist
 
-- [ ] With the phone offline, read a receipt, import a menu and check package labels with the live camera. No photos or text leave the phone.
+- [ ] With the phone offline, read a receipt, import a menu and check packages against catalog photos in the research build. No photos or text leave the phone.
 - [ ] Placing receipt #1042 opens the five-item checklist hands-free.
 - [ ] An item list alone starts an order. Unclear lines are skipped. If no items are usable, repositioning and manual fallback both work.
-- [ ] On #1044 a full Fanta label counts once. A covered size or partial name alone never counts.
+- [ ] On #1044 the off-catalog Fanta stays uncounted until confirmed in **Review**.
 - [ ] Two off-catalog sizes remain distinct after restart. Confirming one updates only its row. “Nothing added” leaves counts unchanged.
 - [ ] Concurrent scans, retries and app restarts never duplicate orders or ticks. Removing and presenting the receipt again after verification creates a new order.
-- [ ] One appearance counts once across OCR and photo matching. Progress includes hidden rows. A missing item or unresolved check blocks verification.
-- [ ] A unique catalog label absent from the order can show a warning without changing the count.
+- [ ] One confirmed deposit counts once after MobileCLIP recognition. Progress includes hidden rows. A missing item or unresolved check blocks verification.
+- [ ] A recognized catalog product absent from the order can show a warning without changing the count.
 - [ ] After verification, leaving the old receipt in view starts nothing. A new receipt starts the next order in the same session.
 - [ ] Camera interruption preserves local counts. Stale and failed reads cannot cause false verification.
 - [ ] All [eleven P0 clips](../README.md#the-clip-set) have scripted engine tests.
@@ -113,19 +114,19 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 ## 7. On-device catalog matching
 
-The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) indexes nine views per new photo after catalog save, using the center crop, four zooms and four rotations. When packing opens, it fills gaps in the cache and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames counts one unit of a matching unfinished line.
+The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) indexes nine views per new photo after catalog save, using the center crop, four zooms and four rotations. When packing opens, it fills gaps in the cache and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames identifies the package for bag entry verification.
 
 ### Further index experiments
 
 1. **Mobile** uses the same encoder weights and preprocessing on both platforms. Check that the same packaging photos give the same product rankings on iPhone and Android before testing live capture.
 2. For each approved packaging photo from item 7, encode the original view and the [20 deterministic variations](benchmarks/packaging-2026-12-19.md#reference-views) in the background. Keep each normalized 512-value vector with its product ID. Discard the temporary images. At 100 products with one photo each, the vectors alone take about 4.1 MiB (`100 × 21 × 512 × 4` bytes).
-3. Separate indexes by merchant, encoder and preprocessing version. Replace a product's vectors when its packaging photo changes and remove deleted products. Skip missing or stale references. A failed rebuild must leave color matching and the checklist available.
+3. Separate indexes by merchant, encoder and preprocessing version. Replace a product's vectors when its packaging photo changes and remove deleted products. Skip missing or stale references. A failed rebuild must leave **Review** and the checklist available.
 
 ### Compare against the live path
 
-- **Mobile** crops each item in hand and runs one encoding per crop at the planned two analyzed frames per second. Score each product by its highest cosine similarity across views. Log the top three distinct product IDs, scores and lead over second place against the frame sequence number. Never filter by the order.
-- **AI** labels the [packing clips](../README.md#the-clip-set) independently of the matcher. Compare the original alone, five zoom views, the current nine views and all 21 views on identical pickups. Separately test whether reading visible label text resolves close variants. Keep unseen products, empty hands, covered sizes and withdrawals in the evaluation.
-- The **Dart engine** continues to make all packing decisions. Preserve the [two-frame checks and manual fallback](../README.md#off-catalog-items-p0) for unknowns. A local shortlist cannot establish that a pickup crossed the bag opening.
+- **Mobile** encodes the center crop at up to ten frames per second. Score each product by its highest cosine similarity across views. Log the top three distinct product IDs, scores and lead over second place against the frame sequence number. Never filter by the order.
+- **AI** labels the [packing clips](../README.md#the-clip-set) independently of the matcher. Compare the original alone, five zoom views, the current nine views and all 21 views on identical pickups. Keep unseen products, empty hands, covered sizes and withdrawals in the evaluation.
+- The **Dart engine** continues to make all packing decisions. Preserve the [manual fallback](../README.md#off-catalog-items-p0) for unknowns. A local shortlist cannot establish that a pickup crossed the bag opening.
 
 ### Before using predictions in live decisions
 

@@ -1,421 +1,391 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:packcheck/features/packing/domain/engine/observation.dart';
+import 'package:packcheck/features/packing/domain/bag_frame.dart';
 import 'package:packcheck/features/packing/domain/engine/order.dart';
 import 'package:packcheck/features/packing/domain/engine/packing_engine.dart';
 
+import '../../../support/bag_scene.dart';
 import 'script.dart';
 
+const fanta = (productId: null, lineId: 5, label: 'Fanta Orange 0.5 L');
+
 void main() {
-  group('P0 clips (README §11)', () {
+  group('P0 clips (README §11), synthetic camera frames', () {
     test('1: five distinct products, verified only after the fifth', () {
       final run = Run(order1042());
-      for (final p in [cheeseburger, nuggets, pie, cola]) {
-        run.pack(p);
+      for (final id in [cheeseburger, nuggets, pie, cola]) {
+        run.pack(id);
       }
       expect(run.of<ItemAdded>(), hasLength(4));
       expect(run.engine.status, OrderStatus.packing);
+      run.hold(fries);
+      run.play(entry.sublist(0, entry.length - 1));
       expect(run.of<OrderVerified>(), isEmpty);
-
-      run.pack(fries);
+      run.frame(Pose.settled);
       expect(run.of<ItemAdded>(), hasLength(5));
       expect(run.of<OrderVerified>(), hasLength(1));
       expect(run.engine.status, OrderStatus.verified);
-      expect(run.open(), isEmpty);
     });
 
-    test('2: wrong drink moved to the bag, then withdrawn', () {
-      final run = Run(order1042());
-      run.frames(2, hands: [sprite]);
-      run.frame(hands: [sprite], overBag: true);
-      final wrong = run.open(DiscrepancyKind.wrong);
-      expect(wrong, hasLength(1));
-      expect(wrong.single.message, 'Sprite 0.5 L is not on this order');
+    test(
+      '2: wrong drink warns on approach until put back and acknowledged',
+      () {
+        final run = Run(order1042())..hold(sprite);
+        expect(run.open(), isEmpty);
+        run.frame(Pose.near);
+        final alert = run.open().single;
+        expect(alert.message, 'Sprite 0.5 L is not on this order');
+        run.play([Pose.held, Pose.beside]);
+        expect(run.engine.canTrack, isFalse);
+        run.effects.addAll(run.engine.confirmNotAdded(alert.id, run.now));
+        expect(run.open(), isEmpty);
+        expect(run.of<AlertCleared>(), hasLength(1));
+        expect(run.of<ItemAdded>(), isEmpty);
+      },
+    );
 
-      run.frame(hands: [sprite]); // pulled back from the bag
-      run.frames(2); // set aside on the counter
-
-      expect(run.open(), isEmpty);
-      expect(run.of<AlertCleared>(), hasLength(1));
-      expect(run.of<ItemAdded>(), isEmpty);
+    test('3: wrong item blocks new deposits until removal is confirmed', () {
+      final run = Run(order1042())
+        ..pack(sprite)
+        ..pack(cola);
+      final alert = run.open(DiscrepancyKind.wrong).single;
+      expect(run.engine.snapshot.packedUnits, 0);
+      run.engine.confirmNotAdded(alert.id, run.now);
+      run.pack(cola);
+      expect(run.packed(5), 1);
     });
 
-    test('3: wrong drink dropped in, then taken out', () {
+    test('4: idle shows one reminder, then the last deposit verifies', () {
       final run = Run(order1042());
-      run.pack(sprite);
-      expect(run.open(DiscrepancyKind.wrong), hasLength(1));
-      expect(run.engine.snapshot.extras, {sprite: 1});
-
-      run.frames(2, hands: [sprite], overBag: true); // taken out of the bag
-      run.frame(hands: [sprite]); // carried away
-      run.frames(2); // set down on the counter
-      expect(run.of<ItemRemoved>().single.productId, sprite);
-      expect(run.open(), isEmpty);
-      expect(run.engine.snapshot.extras, isEmpty);
-    });
-
-    test('4: fries forgotten, the packer pauses: reminded once', () {
-      final run = Run(order1042());
-      for (final p in [cheeseburger, nuggets, pie, cola]) {
-        run.pack(p);
+      for (final id in [cheeseburger, nuggets, pie, cola]) {
+        run.pack(id);
       }
-      run.wait(const Duration(seconds: 7));
+      run.idle(79);
       expect(run.of<MissingReminder>(), isEmpty);
-      run.wait(const Duration(seconds: 2));
+      run.idle(100);
       expect(
         run.of<MissingReminder>().single.message,
         'French fries still missing',
       );
-      run.wait(const Duration(seconds: 20));
-      expect(run.of<MissingReminder>(), hasLength(1), reason: 'once per pause');
-
       run.pack(fries);
       expect(run.engine.status, OrderStatus.verified);
     });
 
-    test('5: an item carried across the bag without going in', () {
-      final run = Run(order1042());
-      run.frames(2, hands: [cola]);
-      run.frame(hands: [cola], overBag: true);
-      run.frames(2, hands: [cola]); // past the bag, still held
-      run.frames(2); // put down away from the bag
+    test('5: carried across the opening or set beside the bag', () {
+      final run = Run(order1042())..hold(cola);
+      run.play([Pose.near, Pose.held, Pose.beside, Pose.empty]);
+      run.hold(cola);
+      run.frame(Pose.beside);
       expect(run.of<ItemAdded>(), isEmpty);
-      expect(run.packed(5), 0);
+      expect(run.engine.status, OrderStatus.blocked);
     });
 
-    test('6: the view is blocked for a few seconds: no verification', () {
+    test('6: camera interruption over three seconds blocks further credit', () {
       final run = Run(order1042());
-      for (final p in [cheeseburger, nuggets, pie, cola]) {
-        run.pack(p);
+      for (final id in [cheeseburger, nuggets, pie, cola]) {
+        run.pack(id);
       }
-      for (var i = 0; i < 8; i++) {
-        run.frame(blocked: true);
-      }
-      final gap = run.open(DiscrepancyKind.visibilityGap);
-      expect(gap, hasLength(1));
-
+      run.engine.interrupted(run.now);
+      run.now = run.now.add(const Duration(seconds: 4));
+      run.engine.resumed(run.now);
+      final gap = run.open(DiscrepancyKind.visibilityGap).single;
       run.pack(fries);
       expect(run.engine.status, OrderStatus.blocked);
-      expect(run.of<OrderVerified>(), isEmpty);
-
-      run.effects.addAll(run.engine.dismiss(gap.single.id, run.now));
+      expect(run.packed(2), 0);
+      run.engine.dismiss(gap.id, run.now);
+      run.pack(fries);
       expect(run.engine.status, OrderStatus.verified);
     });
 
-    test('7: a second Coca-Cola goes in: extra alert', () {
-      final run = Run(order1042());
-      run.pack(cola);
+    test('7: an extra bottle warns before the drop, never credits twice', () {
+      final run = Run(order1042())
+        ..pack(cola)
+        ..hold(cola)
+        ..frame(Pose.near);
+      expect(run.open(DiscrepancyKind.extra).single.lineId, 5);
+      run.play(entry.skip(1).toList());
       expect(run.packed(5), 1);
-      // A second bottle from the counter, carried over the bag.
-      run.frames(2, hands: [cola]);
-      expect(run.packed(5), 1, reason: 'picked up away from the bag');
-      run.frame(hands: [cola], overBag: true);
-      final extra = run.open(DiscrepancyKind.extra);
-      expect(extra, hasLength(1), reason: 'alert before the drop');
-      run.frames(2); // dropped in anyway
-      expect(run.packed(5), 1);
-      expect(run.engine.snapshot.extras, {cola: 1});
-      expect(extra.single.lineId, 5);
+      expect(run.engine.canTrack, isFalse);
     });
 
-    test('8: Fanta with a visible label is read once and added after the '
-        'drop', () {
-      final run = Run(order1044());
-      run.frames(2, hands: []);
-      run.frame(unknown: true);
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      final request = run.of<LabelCheckRequested>().single;
-      expect(request.seqs, [run.seq - 1, run.seq]);
-      expect(run.engine.status, OrderStatus.blocked, reason: 'check pending');
-
-      run.effects.addAll(
-        run.engine.labelResult(
-          request.pickupId,
-          const LabelMatchedLine(5),
-          run.now,
-        ),
-      );
-      expect(run.packed(5), 0, reason: 'a label match alone never counts');
-
-      run.frames(2); // let go over the bag
-      expect(run.packed(5), 1);
-      expect(run.of<LabelCheckRequested>(), hasLength(1));
-    });
-
-    test('8b: the drop happens while the label read is still running', () {
-      final run = Run(order1044());
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      final request = run.of<LabelCheckRequested>().single;
-      run.frames(2); // dropped before the reply
+    test('8: off-catalog two-view identity still requires a deposit', () {
+      final run = Run(order1044())
+        ..hold()
+        ..identify(fanta);
       expect(run.packed(5), 0);
-      run.effects.addAll(
-        run.engine.labelResult(
-          request.pickupId,
-          const LabelMatchedLine(5),
-          run.now,
-        ),
-      );
+      run.play(entry);
       expect(run.packed(5), 1);
     });
 
-    test('9: size covered: ask the packer, no automatic credit', () {
-      final run = Run(order1044());
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      final request = run.of<LabelCheckRequested>().single;
-      run.effects.addAll(
-        run.engine.labelResult(request.pickupId, const LabelUnclear(), run.now),
-      );
-      run.frames(2);
-      final check = run.open(DiscrepancyKind.unknown).single;
-      expect(check.message, 'Check the package. Which item did you pack?');
+    test('8b: a late label never attaches to a different frame', () {
+      final run = Run(order1044())..hold();
+      final held = run.now;
+      run.play(entry);
+      run.identify(fanta, at: held);
+      run.play(entry);
       expect(run.packed(5), 0);
-      expect(run.engine.status, OrderStatus.blocked);
-
-      run.effects.addAll(
-        run.engine.confirmAdded(check.id, lineId: 5, now: run.now),
-      );
-      expect(run.packed(5), 1);
-      expect(run.open(), isEmpty);
-    });
-
-    test('10: Fanta 1 L offered for the 0.5 L line, then withdrawn', () {
-      final run = Run(order1044());
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      final request = run.of<LabelCheckRequested>().single;
-      run.effects.addAll(
-        run.engine.labelResult(
-          request.pickupId,
-          const LabelNotOnOrder('Fanta Orange 1 L'),
-          run.now,
-        ),
-      );
-      expect(
-        run.open(DiscrepancyKind.wrong).single.message,
-        'Fanta Orange 1 L is not on this order',
-      );
-      run.frame(unknown: true); // pulled back
-      run.frames(2);
-      expect(run.open(), isEmpty);
-      expect(run.packed(5), 0);
-    });
-
-    test('11: catalog Sprite on #1044 warns at once, with no second pass', () {
-      final run = Run(order1044());
-      run.frames(2, hands: [sprite]);
-      run.frame(hands: [sprite], overBag: true);
-      expect(run.open(DiscrepancyKind.wrong), hasLength(1));
-      expect(run.of<LabelCheckRequested>(), isEmpty);
-    });
-  });
-
-  group('evidence and timing', () {
-    test('one frame in hand is not a pickup', () {
-      final run = Run(order1042());
-      run.frame(hands: [cola], overBag: true);
-      run.frames(2);
-      expect(run.packed(5), 0);
-    });
-
-    test('a failed frame breaks consecutive evidence and never counts as '
-        'empty hands', () {
-      final run = Run(order1042());
-      run.frame(hands: [cola]);
-      run.failed();
-      run.frame(hands: [cola], overBag: true);
-      run.frames(2);
-      expect(run.packed(5), 0, reason: 'never two frames in a row in hand');
-
-      run.frames(2, hands: [cola]);
-      run.frame(hands: [cola], overBag: true);
-      run.failed();
-      run.failed();
-      expect(run.packed(5), 0, reason: 'timeouts are not a drop');
-      run.frames(2);
-      expect(run.packed(5), 1);
-    });
-
-    test('a late label reply after the four-second deadline is ignored', () {
-      final run = Run(order1044());
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      final request = run.of<LabelCheckRequested>().single;
-      run.wait(const Duration(seconds: 5));
-      expect(run.open(DiscrepancyKind.unknown), hasLength(1));
-      run.effects.addAll(
-        run.engine.labelResult(
-          request.pickupId,
-          const LabelMatchedLine(5),
-          run.now,
-        ),
-      );
-      run.frames(2);
-      expect(run.packed(5), 0);
-    });
-
-    test('an unknown item with no off-catalog line asks at once', () {
-      final run = Run(order1042());
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      expect(run.of<LabelCheckRequested>(), isEmpty);
-      expect(run.open(DiscrepancyKind.unknown), hasLength(1));
-    });
-
-    test('the bag out of sight for over three seconds is a gap', () {
-      final run = Run(order1042());
-      for (var i = 0; i < 7; i++) {
-        run.frame(bagVisible: false);
-      }
-      expect(run.open(DiscrepancyKind.visibilityGap), isEmpty);
-      run.frame(bagVisible: false);
-      expect(run.open(DiscrepancyKind.visibilityGap), hasLength(1));
-    });
-
-    test('a removed item counts down and is reminded again', () {
-      final run = Run(order1042());
-      run.pack(cheeseburger);
-      run.frames(2, hands: [cheeseburger], overBag: true);
-      expect(run.packed(1), 0);
-      expect(run.of<ItemRemoved>().single.line?.lineId, 1);
-    });
-  });
-
-  group('finish and corrections', () {
-    test('Finish reports missing lines and blocks verification', () {
-      final run = Run(order1042());
-      for (final p in [cheeseburger, nuggets, pie, cola]) {
-        run.pack(p);
-      }
-      run.effects.addAll(run.engine.finish(run.now));
-      final missing = run.open(DiscrepancyKind.missing).single;
-      expect(missing.lineId, 2);
-      expect(run.engine.status, OrderStatus.blocked);
-
-      expect(
-        () => run.engine.confirmAdded(missing.id, lineId: 1, now: run.now),
-        throwsA(isA<CorrectionRejected>()),
-        reason: 'a missing check only credits its own line',
-      );
-      run.effects.addAll(
-        run.engine.confirmAdded(missing.id, lineId: 2, now: run.now),
-      );
-      expect(run.engine.status, OrderStatus.verified);
-    });
-
-    test('Finish turns a pending label read into a manual check', () {
-      final run = Run(order1044());
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      run.frames(2);
-      run.effects.addAll(run.engine.finish(run.now));
-      expect(run.open(DiscrepancyKind.unknown), hasLength(1));
       expect(run.engine.hasPendingCheck, isFalse);
     });
 
-    test('“Nothing added” leaves counts unchanged; a check resolves once', () {
-      final run = Run(order1044());
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      run.wait(const Duration(seconds: 5));
-      final check = run.open(DiscrepancyKind.unknown).single;
-      run.effects.addAll(run.engine.confirmNotAdded(check.id, run.now));
+    test('9: unreadable size stays missing until manual Review', () {
+      final run = Run(order1044())
+        ..hold()
+        ..play(entry);
       expect(run.packed(5), 0);
-      expect(
-        () => run.engine.confirmAdded(check.id, lineId: 5, now: run.now),
-        throwsA(isA<CorrectionConflict>()),
-      );
+      run.engine.finish(run.now);
+      final check = run
+          .open(DiscrepancyKind.missing)
+          .singleWhere((d) => d.lineId == 5);
+      run.engine.confirmAdded(check.id, lineId: 5, now: run.now);
+      expect(run.packed(5), 1);
     });
 
-    test('item checks cannot be dismissed; complete lines cannot be '
-        'credited', () {
-      final run = Run(order1042());
-      run.pack(cola);
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      final check = run.open(DiscrepancyKind.unknown).single;
-      expect(
-        () => run.engine.dismiss(check.id, run.now),
-        throwsA(isA<CorrectionRejected>()),
-      );
-      expect(
-        () => run.engine.confirmAdded(check.id, lineId: 5, now: run.now),
-        throwsA(isA<CorrectionRejected>()),
-      );
+    test(
+      '10: different size warns and requires confirmation without credit',
+      () {
+        final run = Run(order1044())
+          ..hold()
+          ..identify((
+            productId: null,
+            lineId: null,
+            label: 'Fanta Orange 1 L',
+          ));
+        run.frame(Pose.near);
+        expect(
+          run.open().single.message,
+          'Fanta Orange 1 L is not on this order',
+        );
+        run.frame(Pose.held);
+        run.engine.confirmNotAdded(run.open().single.id, run.now);
+        expect(run.open(), isEmpty);
+        expect(run.packed(5), 0);
+      },
+    );
+
+    test('11: catalog Sprite alerts on the first approach on #1044', () {
+      final run = Run(order1044())
+        ..hold(sprite)
+        ..frame(Pose.near);
+      expect(run.open(DiscrepancyKind.wrong), hasLength(1));
+      expect(run.now.difference(t0), lessThan(const Duration(seconds: 5)));
     });
   });
 
-  group('restart and interruption', () {
-    test('a snapshot round-trips through JSON and resumes counting', () {
-      final run = Run(order1044());
-      run.pack(cheeseburger);
-      run.pack(sprite);
-      final json = run.engine.snapshot.toJson();
+  group('continuity and duplicate protection', () {
+    for (final poses in [
+      [Pose.near, Pose.empty],
+      [Pose.near, Pose.blocked, Pose.empty],
+      [Pose.rim, Pose.crossing, Pose.settled],
+      [Pose.rim, Pose.crossing, Pose.released, Pose.empty],
+      [Pose.near, Pose.released, Pose.settled],
+      [Pose.crossing, Pose.released, Pose.settled],
+      [Pose.rim, Pose.crossing, Pose.lifted, Pose.released, Pose.settled],
+    ]) {
+      test('ambiguous transfer requires review: $poses', () {
+        final run = Run(order1042())
+          ..hold(cola)
+          ..play(poses)
+          ..frame(Pose.blocked);
+        expect(run.packed(5), 0);
+        expect(run.open().single.kind, DiscrepancyKind.unknown);
+      });
+    }
 
+    test('a failed frame, stalled camera or second hand breaks evidence', () {
+      for (final mode in [0, 1, 2]) {
+        final run = Run(order1042())
+          ..hold(cola)
+          ..frame(Pose.near);
+        if (mode == 0) run.frame(Pose.blocked);
+        if (mode == 1) run.engine.tick(run.now.add(const Duration(seconds: 1)));
+        if (mode == 2) {
+          run.now = run.now.add(const Duration(milliseconds: 100));
+          run.engine.observe(
+            capture(run.now, otherHands: [const Box(103, 45, 20, 30)]),
+          );
+        }
+        run.play(entry);
+        expect(run.open().single.kind, DiscrepancyKind.unknown);
+        expect(run.packed(5), 0);
+      }
+    });
+
+    test('same timestamp, held product and conflicting labels never add', () {
+      final run = Run(order1042())
+        ..hold(cola)
+        ..idle(10, pose: Pose.held);
+      run.engine.observe(scene(run.now, Pose.empty));
+      expect(run.open(), isEmpty);
+      run.identify((productId: sprite, lineId: null, label: 'Sprite'));
+      run.play(entry);
+      expect(run.open().single.kind, DiscrepancyKind.unknown);
+      expect(run.packed(5), 0);
+    });
+
+    test(
+      'only manual Review can remove one credited unit and permit repacking',
+      () {
+        final run = Run(order1042())..pack(cheeseburger);
+        expect(
+          () => run.engine.removeOne(1, run.now),
+          throwsA(isA<CorrectionRejected>()),
+        );
+        run.play([Pose.crossing, Pose.lifted, Pose.held]);
+        expect(run.packed(1), 1);
+        run.engine.finish(run.now);
+        run.effects.addAll(run.engine.removeOne(1, run.now));
+        expect(run.packed(1), 0);
+        expect(run.of<ItemRemoved>().single.line.lineId, 1);
+        expect(
+          () => run.engine.removeOne(1, run.now),
+          throwsA(isA<CorrectionRejected>()),
+        );
+        for (final d in run.open()) {
+          run.engine.confirmNotAdded(d.id, run.now);
+        }
+        run.pack(cheeseburger);
+        expect(run.packed(1), 1);
+      },
+    );
+
+    test(
+      'two identical units require two transfers and a fresh clear interval',
+      () {
+        const order = EngineSnapshot(
+          orderNumber: 'two',
+          lines: [
+            OrderLine(
+              lineId: 1,
+              productId: cola,
+              name: 'Coca-Cola',
+              variant: '0.5 L',
+              expected: 2,
+            ),
+          ],
+        );
+        final run = Run(order)
+          ..pack(cola)
+          ..idle(30, pose: Pose.settled);
+        expect(run.packed(1), 1);
+        run.pack(cola);
+        expect(run.of<ItemAdded>(), hasLength(2));
+        expect(run.engine.status, OrderStatus.verified);
+        final duplicate = Run(order)
+          ..pack(cola)
+          ..pack(cola);
+        expect(duplicate.packed(1), 1);
+        expect(duplicate.open().single.kind, DiscrepancyKind.unknown);
+      },
+    );
+
+    test('a second hand blocks a final verification', () {
+      final run = Run(order1042());
+      for (final id in [cheeseburger, nuggets, pie, cola]) {
+        run.pack(id);
+      }
+      run.hold(fries);
+      run.now = run.now.add(const Duration(milliseconds: 100));
+      run.engine.observe(
+        capture(run.now, otherHands: [const Box(103, 45, 20, 30)]),
+      );
+      run.play(entry);
+      expect(run.engine.snapshot.packedUnits, 4);
+      expect(run.engine.status, OrderStatus.blocked);
+      expect(run.open().single.kind, DiscrepancyKind.unknown);
+    });
+  });
+
+  group('manual review and recovery', () {
+    test('idle frames do not require a visible bag', () {
+      final run = Run(order1042())..idle(50, pose: Pose.blocked);
+      expect(run.open(), isEmpty);
+      run.pack(cola);
+      expect(run.packed(5), 1);
+    });
+
+    test(
+      'finish reports missing lines and allows only the matching correction',
+      () {
+        final run = Run(order1042());
+        for (final id in [cheeseburger, nuggets, pie, cola]) {
+          run.pack(id);
+        }
+        run.engine.finish(run.now);
+        final check = run.open(DiscrepancyKind.missing).single;
+        expect(check.lineId, 2);
+        expect(
+          () => run.engine.confirmAdded(check.id, lineId: 1, now: run.now),
+          throwsA(isA<CorrectionRejected>()),
+        );
+        run.engine.confirmAdded(check.id, lineId: 2, now: run.now);
+        expect(run.engine.status, OrderStatus.verified);
+      },
+    );
+
+    test('finish invalidates pending evidence, checks resolve only once', () {
+      final run = Run(order1044())
+        ..pack(cheeseburger)
+        ..identify(fanta)
+        ..frame(Pose.near);
+      final at = run.now;
+      run.engine.finish(at);
+      expect(run.engine.hasPendingCheck, isFalse);
+      final check = run.open(DiscrepancyKind.unknown).single;
+      expect(
+        () => run.engine.dismiss(check.id, at),
+        throwsA(isA<CorrectionRejected>()),
+      );
+      expect(
+        () => run.engine.confirmAdded(check.id, lineId: 1, now: at),
+        throwsA(isA<CorrectionRejected>()),
+      );
+      run.engine.confirmNotAdded(check.id, at);
+      expect(
+        () => run.engine.confirmNotAdded(check.id, at),
+        throwsA(isA<CorrectionConflict>()),
+      );
+      run.identify(fanta, at: at);
+      expect(run.packed(5), 0);
+    });
+
+    test('restored wrong item warnings require explicit resolution', () {
+      final run = Run(order1044())
+        ..pack(cheeseburger)
+        ..pack(sprite);
       final restored = PackingEngine(
-        snapshot: EngineSnapshot.fromJson(json),
+        snapshot: EngineSnapshot.fromJson(run.engine.snapshot.toJson()),
         catalog: demoCatalog,
         startedAt: run.now,
       );
       expect(restored.lines.first.packed, 1);
       expect(restored.lines.last.productId, isNull);
-      expect(restored.openDiscrepancies.single.kind, DiscrepancyKind.wrong);
+      restored.observe(scene(run.now, Pose.empty));
+      final alert = restored.openDiscrepancies.single;
+      expect(alert.kind, DiscrepancyKind.wrong);
+      restored.confirmNotAdded(alert.id, run.now);
+      expect(restored.snapshot.extras, isEmpty);
+    });
 
-      // Taking the Sprite out still clears the restored alert.
-      var t = run.now;
-      // Out of the bag (two frames), carried away, then set down.
-      for (var i = 0; i < 5; i++) {
-        t = t.add(const Duration(milliseconds: 500));
-        restored.observe(
-          FrameObservation(
-            seq: 100 + i,
-            capturedAt: t,
-            itemsInHands: i < 3 ? [sprite] : [],
-            handOverBag: i < 2,
-          ),
+    test(
+      'an interrupted pickup needs a check, a long stop also needs a gap',
+      () {
+        final run = Run(order1044())
+          ..identify(fanta)
+          ..frame(Pose.near);
+        run.engine.interrupted(run.now);
+        expect(
+          run.engine.tick(run.now.add(const Duration(seconds: 30))),
+          isEmpty,
         );
-      }
-      expect(restored.openDiscrepancies, isEmpty);
-    });
-
-    test('an interrupted pickup needs a check and a long stop is a gap', () {
-      final run = Run(order1042());
-      run.frames(2, hands: [cola]);
-      run.frame(hands: [cola], overBag: true);
-      run.engine.interrupted(run.now);
-      expect(
-        run.engine.tick(run.now.add(const Duration(seconds: 30))),
-        isEmpty,
-      );
-      final effects = run.engine.resumed(
-        run.now.add(const Duration(seconds: 10)),
-      );
-      final raised = effects.whereType<AlertRaised>().map((a) => a.discrepancy);
-      expect(raised.map((d) => d.kind), [
-        DiscrepancyKind.unknown,
-        DiscrepancyKind.visibilityGap,
-      ]);
-      expect(run.packed(5), 0, reason: 'partial evidence is discarded');
-    });
-
-    test('a late label reply after an interruption is ignored', () {
-      final run = Run(order1044());
-      run.frame(unknown: true, overBag: true);
-      run.frame(unknown: true, overBag: true);
-      final request = run.of<LabelCheckRequested>().single;
-      run.engine.interrupted(run.now);
-      run.engine.resumed(run.now.add(const Duration(seconds: 1)));
-      run.engine.labelResult(
-        request.pickupId,
-        const LabelMatchedLine(5),
-        run.now,
-      );
-      expect(run.packed(5), 0);
-      expect(run.open(DiscrepancyKind.unknown), hasLength(1));
-    });
+        run.engine.resumed(run.now.add(const Duration(seconds: 10)));
+        expect(run.open().map((d) => d.kind), [
+          DiscrepancyKind.unknown,
+          DiscrepancyKind.visibilityGap,
+        ]);
+        run.identify(fanta);
+        expect(run.packed(5), 0);
+      },
+    );
   });
-
   test('missing messages name up to two lines', () {
     OrderLine l(String n) =>
         OrderLine(lineId: 0, productId: 1, name: n, expected: 1);

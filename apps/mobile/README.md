@@ -1,6 +1,6 @@
-# PackCheck mobile (Flutter, iPhone)
+# PackCheck mobile (Flutter, iPhone and Android)
 
-PackCheck runs on one phone. Receipt scans and menu import use on-device text recognition. During packing, the phone compares visible packaging with the merchant's catalog photos. The phone keeps the catalog, packaging photos and order history locally. No API key or network connection is needed.
+PackCheck runs on one phone. Receipt scans and menu import use on-device text recognition. Use **Review** to confirm packed units. The [MobileCLIP research build](#mobileclip-s0-research-build) can also count products with packaging photos automatically. The phone keeps the catalog, packaging photos and order history locally. No API key or network connection is needed.
 
 ## Run
 
@@ -15,17 +15,51 @@ flutter run --profile -d <iphone>
 1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter the receipt name including size and flavor, then take or choose a packaging photo. Check the automatic crop and add another angle if needed. Tap **Apply**, then **Save**. Finish an active order before editing the catalog.
 2. To import a menu, choose screenshots or photograph pages. Tap **Read on device**. Use one product per row, for example `Coca-Cola 0.5 L 12 000 UZS`. Review each draft, remove headings and correct names, sizes or prices before saving. A failed page leaves the batch available for retry.
 3. Open **Start packing** in landscape or portrait. Center the [printed item list](#on-device-receipts) in the guide. When **Receipt detected** appears, hold steady. The checklist appears over the full-screen camera as soon as the phone reads at least one item, even with an empty catalog. If it can't read any items, it retries once while the paper stays still. Reposition the receipt or tap **Capture** to try again. **Manual order** is available for catalog products.
-4. Move the receipt aside. Show one package at a time until you feel a vibration and see the count change. Two clear photo matches or two exact reads of the name and variant count one unit automatically. A partial label prompts you to show the full text. The phone counts what it sees, so keep other packages out of view. It cannot tell whether an item entered the bag.
-5. For another unit of the same product, keep the first one out of view for at least 2.5 seconds before showing the next. **+N more** opens the full checklist. Counts update automatically, including hidden rows.
-6. The last item verifies the order automatically when no checks remain. **Review** is optional for missing items or camera failures. Verified orders appear in **Order history**. **Cancel** drops the order without saving it and frees its number. Remove the receipt before scanning again.
+4. Move the receipt aside. In **Manual review**, use **Review** to confirm each unit. In **MobileCLIP · Auto-count**, center one photographed package at a time. **Product detected** identifies a candidate. Frame the open bag close up with the front fold spanning most of the image. Keep your hand and the opening in view as you lower the item. **Packing…** means the transfer is pending. Withdraw your empty hand and leave the item visible inside. Look for **Packed** and a count change.
+5. For identical items, leave a clear interval of at least 2.5 seconds before the next pickup. **+N more** opens the full checklist. Counts update automatically, including hidden rows.
+6. **Check bag** means the view or the transfer needs attention. Put back wrong or extra items and tap **Put back or removed**. Use **Review** to confirm missed units. To reverse a count before verification, choose **Review → Remove a packed item → Remove one**. The last item verifies the order when no transfers or checks remain. Verified orders appear in **Order history**. **Cancel** drops the order and frees its number. Remove the receipt before scanning again.
 
-Run `flutter test integration_test -d <simulator>` to exercise native OCR, catalog editing, automatic counting, corrections and history. Rehearse camera capture with real packaging on a physical phone.
+Run `flutter test integration_test -d <simulator>` for the ordinary build and `tool/mobileclip.sh test integration_test -d <simulator>` for the research build. Rehearse on physical phones before relying on automatic counting.
+
+### Offline bag entry prototype
+
+The bundled [YOLOE-26n-Seg](https://docs.ultralytics.com/models/yoloe/) export runs in ONNX Runtime. The v2 model uses two prompts, an open paper bag and a hand with fingers. No runtime downloads or training are needed. To rebuild, run `uv run tool/export_bag.py` from this directory. Only the build step fetches weights. Change the asset filename in the script, detector and ignore rule if you replace the model, since the plugin caches assets by filename. See [model attribution](assets/models/YOLOE-NOTICE) and [Ultralytics licensing](https://www.ultralytics.com/license) before distribution.
+
+1. **Recognize the product.** The research build requires two matching MobileCLIP crops in overlapping positions less than 700 ms apart. Product recognition starts the transfer check. The count stays unchanged while you hold the package.
+2. **Check the bag and hand.** Only the recognition frame and the following frames of that deposit run YOLOE. It checks for a wide bag and supplies hand masks. The [front fold](lib/features/packing/data/front_rim.dart) comes from the image itself.
+3. **Confirm one deposit.** The [tracker](lib/features/packing/domain/engine/rim_transfer.dart) follows the colors of the matched crop and the touching hand. It requires downward movement, progressive occlusion at the fold, hand withdrawal and a stable remnant for at least 180 ms. The [engine](lib/features/packing/domain/engine/packing_engine.dart) then counts once and stops tracking. A second hand, conflicting identity, loss of the fold or package, or a gap over 650 ms requires a check.
+
+Use one item at a time. Similar colors, camera motion and dark or crumpled rims can defeat these checks. The app cannot detect unrecognized items or later removals. Check the contents before handoff. **Review** stays available after a model failure. A restart restores counts and flags interrupted transfers.
+
+Run the deterministic scenarios or replay the six-package recording on a Mac with FFmpeg and an iOS simulator. The replay uses the MobileCLIP research build and its license terms.
+
+```sh
+flutter test test/features/packing/engine test/features/packing/bag_geometry_test.dart test/features/packing/rim_transfer_test.dart
+tool/replay_bag.sh /path/to/IMG_0824.MOV <ios-simulator-id>
+tool/replay_bag.sh /path/to/IMG_0824.MOV <ios-simulator-id> --second
+tool/replay_bag.sh /path/to/IMG_0824.MOV <ios-simulator-id> --stream
+```
+
+**Historical result with the previous color and OCR matcher, 20 December 2026.** The iPhone 17 Pro simulator counted **all six deposits** in order with zero manual checks using both sets of catalog photos. Each run also tested six simulated withdrawals by reversing the observed approach just before release. None earned credit. The earlier continuous detector ran on all 260 packing frames. The simplified detector ran **124 times** with the first photo set and **115 times** with the second, a reduction of 52–56%. These counts measure model invocations. Battery savings and phone speed remain unmeasured.
+
+| Product | First photo set | Second photo set |
+|---|---:|---:|
+| Coca-Cola | 6.7 s | 6.7 s |
+| Fanta | 11.7 s | 11.7 s |
+| Fuse Tea | 17.9 s | 17.9 s |
+| Ketchup chili | 21.9 s | 22.0 s |
+| Sarimsoqli | 25.7 s | 25.7 s |
+| Pishloqli | 28.8 s | 28.8 s |
+
+The replay creates a six-item checklist for the three bottles and three sauce cups shown in the clip. The printed receipt lists 13 items. The test checks the count and product order after each frame, the release timing for each unit and verification after the final release. It never supplies a manual correction. Both photo sets come from this recording. The default and `--second` runs exclude the corresponding reference frames and immediate neighbors from photo matching. The `--stream` run offers all frames at 100 ms intervals, skipping busy frames as the live camera does. All runs use the same camera analysis code.
+
+This clip informed the detector and tracker thresholds. An earlier isolated tracker experiment missed deposits at 5 fps. Aim for 10 fps and use **Review** for uncertain counts. Validate on held-out neck-mounted clips on iOS and Android for false verifications, alert latency, sustained frame rate, heat and the nine-in-ten rehearsal target.
 
 ### Packaging photos
 
 Show one label or lid in good light against a plain background. The phone looks for a cluster of printed detail and color, discounts colors around the edges, and shows the crop it will use. A busy bag or hand can still get into the crop. If the preview misses the distinguishing mark, remove that view and try a closer shot. The app asks for a new photo when the crop is too small or lacks enough detail for a visual match.
 
-Tap a product's camera or thumbnail to manage up to three angles. The first photo appears on the checklist. Packing compares the best angle of each product against the other products. The original picker files and compact crops stay on the phone. Existing single-photo entries keep their previous framing. Tap **Auto-crop** on an older photo to preview a new crop without taking another picture.
+Tap a product's camera or thumbnail to manage up to three angles. The first photo appears on the checklist. MobileCLIP compares the best angle of each product against the other products. The original picker files and compact crops stay on the phone. Existing single-photo entries keep their previous framing. Tap **Auto-crop** on an older photo to preview a new crop without taking another picture.
 
 ### MobileCLIP-S0 research build
 
@@ -40,21 +74,30 @@ The script downloads the pinned [ONNX image encoder](https://huggingface.co/Xeno
 
 After **Save**, the phone generates nine [reference views](../../docs/benchmarks/packaging-2026-12-19.md#reference-views) per new packaging photo in the background. It takes a 60% center crop, four more crops at 40%, 50%, 75% and 90% of the shorter side, and four rotations (±15° and ±30°) with the same framing as the 60% crop. SQLite caches the nine normalized 512-value embeddings by photo content, model and preprocessing version. The generated images are temporary.
 
-Open **Start packing** with at least one packaging photo. Color matching works while the phone finishes indexing and rebuilds missing or stale entries, including older five-view caches. The checklist shows **MobileCLIP** when ready. Center one package in the camera and hold it steady for about a second. Two recent matches count an ordered unit. OCR and photo matching share the same count for a package in view. If the encoder fails, color matching resumes.
+Open **Start packing**. The checklist shows **Preparing MobileCLIP** while the phone fills cache gaps and warms the encoder. **Review** stays available throughout. If there are no usable photos for the remaining lines or the model fails, the checklist shows **Manual review**. Off-catalog products always require review. Only MobileCLIP identifies products in live video.
 
-At up to two frames per second, the encoder reads the central 60% square once per sampled frame and ranks the full catalog by each product's best cosine similarity across views. The experimental match cutoffs are 0.71 with a 0.06 lead over the next product. Uncertain frames contribute no match. The center crop cannot detect hands or bag entry.
+The research build keeps the reference encoder on the original two-thread ONNX CPU configuration. For live inference, the first session compares five warm runs of Core ML on iOS or NNAPI on Android with the CPU. The device uses acceleration only if the median is faster and the probe embeddings agree with CPU (cosine ≥ 0.9999). If acceleration is unavailable or fails, the phone uses CPU.
 
-### Replay the six-package regression
+At up to ten samples per second, a dedicated isolate converts the central 60% square directly to 256 × 256 planar RGB. The camera drops incoming frames while a sample is processing. The matcher scans every view and keeps the top three distinct products by best cosine similarity. A score of at least 0.71 with a lead of at least 0.06 qualifies. Two qualifying matches less than 700 ms apart start the bag check. Results already 700 ms old are discarded.
 
-With FFmpeg on the path, run this from `apps/mobile` after `flutter pub get`.
+### Profile package counting
+
+For a short demo, save the six packaging photos in advance so the phone can cache the references. Wait for **MobileCLIP · Auto-count**. Show one package at a time. You can switch directly to a different product after a count. The 2.5-second absence rule applies to another unit of the same product.
+
+For a quick speed check, use a test device or separate test app identifier. The profile harness uses a temporary catalog and generated camera frames. Run it with the same Flutter SDK as the app.
 
 ```sh
-dart run tool/replay_packages.dart /path/to/IMG_0824.MOV
+tool/mobileclip.sh drive --profile -d <phone> --driver=tool/benchmark_driver.dart \
+  -t integration_test/mobile_clip_benchmark.dart
 ```
 
-The tool registers full frames using the same automatic crop as the app. It tests two sets of six products independently, with one photo per product. Add `--both` to register both angles together, or `--cropped` to start with the original hand-cropped inputs.
+The default run checks five presentations with six products. It uses 720 × 1280 BGRA frames at 30 fps, one target and deliberately tied distractors. It checks for missed, incorrect and duplicate counts. The report includes preprocessing, inference, ranking and sample rate. It times the **Product detected** caption separately from the checklist update. The harness supplies a scripted sequence of bag observations after recognition to test the transfer logic without timing a physical deposit or YOLOE inference. With five presentations, p95 is the slowest observation.
 
-Each run excludes all its reference frames and their immediate neighbors. The camera matcher sees the rest of the recording, including the receipt and idle periods. The tool checks every sampling offset at 10, 7.5, 6 and 5 fps for 18 runs per catalog. A pass requires one suggestion in each annotated window, in order, with no extras. The clip shows three bottles and three sauce cups from a 13-item receipt. This is a regression on one recording with same-clip references. It does not measure accuracy on new packaging, phone performance or bag entry. No video or reference images are shipped with the app.
+Add `--dart-define=CLIP_FULL=true` for 20 presentations each with 6, 31 and 100 products. Override the number of presentations with `--dart-define=CLIP_TRIALS=10`. Setting `--dart-define=CLIP_SOAK_MINUTES=30` runs all sizes and keeps the 100-product order open for a 30-minute trial.
+
+The recognition goals are a median under 300 ms and p95 under 500 ms. The [iPhone 17 results](../../docs/benchmarks/mobileclip-iphone-2026-12-20.md) compare the original and optimized builds before the bag check was integrated. Generated frames exclude physical camera latency, autofocus and package positioning. Repeat the trial with real variants and unknown products before drawing conclusions about recognition accuracy.
+
+Run `tool/mobileclip.sh test integration_test/mobile_clip_test.dart -d <simulator>` for the separate regression checks. Each catalog has distinct generated photos, including labels that differ only in the printed volume. The tests cover an unordered product, the wrong size, an unknown item, an interruption mid-match, a held item and two separate units.
 
 ### On-device receipts
 
@@ -103,7 +146,7 @@ lib/
     ├── catalog/    # menu import, inventory review and history
     ├── packing/
     │   ├── domain/ # PackingView: one class per packing screen
-    │   │   └── engine/ # pure Dart rules (README §6), receipt checks, frame sequencer, label matching
+    │   │   └── engine/ # pure Dart rules (README §6), receipt checks and frame sequencer
     │   ├── application/ # session controller and haptics
     │   ├── data/   # capture, camera frame buffers and SQLite
     │   └── ui/     # scan, checklist, alert, final check and verified screens
@@ -114,7 +157,7 @@ Switch between merchant and packing mode with `context.go(...)`, not `push`. Eac
 
 ## Packing engine
 
-The pure Dart engine counts a detected unit only on an unfinished line with no open checks. It handles reminders, corrections and automatic verification. Tests in `test/features/packing/engine/` also exercise scripted hand and bag observations. The live scanner cannot detect pickups, drops or removals.
+The pure Dart engine applies [bag entry and removal rules](../../README.md#the-rules), reminders, corrections and automatic verification. Tests in `test/features/packing/engine/` feed timestamped hand masks, synthetic images and identities through the same engine.
 
 ## iOS
 
