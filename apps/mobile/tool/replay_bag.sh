@@ -1,5 +1,5 @@
 #!/bin/sh
-# Feed the iOS simulator the local clip used in replay_packages.dart.
+# Feed the iOS simulator the local six-package clip.
 set -eu
 usage() {
   echo 'Usage: tool/replay_bag.sh /path/to/IMG_0824.MOV <ios-simulator-id> [--second] [--stream]' >&2
@@ -30,6 +30,6 @@ fi
 for t in $shots; do
   ffmpeg -v error -ss "$t" -i "$video" -frames:v 1 -q:v 2 "$frames/$t.jpg"
 done
-flutter test integration_test/bag_replay_test.dart -d "$device" \
+tool/mobileclip.sh test integration_test/bag_replay_test.dart -d "$device" \
   --dart-define=BAG_FRAMES="$frames" --dart-define=SECOND_GALLERY="$second" \
   --dart-define=CAMERA_STREAM="$stream"

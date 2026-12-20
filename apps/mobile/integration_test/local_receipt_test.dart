@@ -2,10 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:packcheck/features/catalog/local_menu_reader.dart';
-import 'package:packcheck/features/packing/domain/engine/label_matching.dart';
 import 'package:packcheck/features/packing/domain/engine/order.dart';
 import 'package:packcheck/features/packing/domain/engine/receipt.dart';
-import 'package:packcheck/features/vision/data/local_ocr.dart';
 import 'package:packcheck/features/vision/data/local_receipt_reader.dart';
 
 void main() {
@@ -62,9 +60,7 @@ void main() {
     expect(order.lines.last.productId, cola.id);
   });
 
-  testWidgets('Native OCR reads a menu price and a matching package label', (
-    tester,
-  ) async {
+  testWidgets('Native OCR reads a menu price', (tester) async {
     final paper = img.Image(width: 1200, height: 400);
     img.fill(paper, color: img.ColorRgb8(255, 255, 255));
     void printLine(String line) {
@@ -83,19 +79,5 @@ void main() {
     expect(drafts.single.name, 'Double Cheeseburger');
     expect(drafts.single.price, 25000);
     expect(drafts.single.needsReview, isTrue);
-    img.fill(paper, color: img.ColorRgb8(255, 255, 255));
-    printLine('Cheeseburger');
-    final rows = await readTextRows(img.encodeJpg(paper));
-    final line = OrderLine(
-      lineId: 1,
-      productId: null,
-      name: drafts.single.name,
-      expected: 1,
-    );
-    expect(matchVisibleLabel(rows, [], [line]), (
-      caption: 'Show full label · Double Cheeseburger',
-      lineId: null,
-      exactLabel: null,
-    ));
   });
 }

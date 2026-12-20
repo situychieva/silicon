@@ -4,7 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:packcheck/features/packing/application/providers.dart';
 import 'package:packcheck/features/packing/application/session.dart';
+import 'package:packcheck/features/packing/data/frame_buffer.dart';
+import 'package:packcheck/features/packing/data/mobile_clip_matcher.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
+import 'package:packcheck/features/packing/domain/engine/order.dart';
 import 'package:packcheck/features/packing/domain/engine/packing_engine.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:packcheck/features/packing/ui/checklist_screen.dart';
@@ -15,7 +18,35 @@ import 'package:packcheck/features/packing/ui/status_screen.dart';
 import '../../support/bag_scene.dart';
 import '../../support/mock_ocr.dart';
 
+class _Matcher extends MobileClipMatcher {
+  int? id;
+  @override
+  bool get ready => true;
+  @override
+  Future<void> prepare(PackingStore store, List<CatalogReference> refs) async {}
+  @override
+  Future<List<ClipHit>> shortlist(FrameBuffer frame, int rotation) async => [
+    if (id != null) (id: id!, score: 1.0),
+  ];
+}
+
 class _Store extends Fake implements PackingStore {
+  @override
+  Future<List<SavedOrder>> orders({required bool active}) async => [];
+  @override
+  Future<Set<String>> used() async => {};
+  @override
+  Future<List<CatalogReference>> references() async => [
+    for (var i = 0; i <= 20; i++)
+      CatalogReference(
+        product: CatalogProduct(
+          id: i + 1,
+          name: i == 20 ? 'Cola 1 L' : 'Product ${String.fromCharCode(65 + i)}',
+        ),
+        crops: const ['photo.jpg'],
+      ),
+  ];
+
   @override
   Future<void> save(
     EngineSnapshot snapshot, {
@@ -242,7 +273,9 @@ void main() {
         (_) async => const StandardMessageCodec().encodeMessage([]),
       );
       final store = _Store();
-      final session = PackingSession(store, (_) {})..ready = true;
+      final matcher = _Matcher();
+      final session = PackingSession(store, (_) {}, mobileClip: matcher);
+      await session.load();
       mockOcr(
         (_) async => [
           for (var i = 0; i < 20; i++)
@@ -257,14 +290,23 @@ void main() {
       var at = DateTime.now();
       Future<void> show(String label) async {
         session.resume();
-        mockOcr((_) async => [box(label, .4, left: .4)]);
+        matcher.id = session.lines
+            .where((l) => l.label == label)
+            .firstOrNull
+            ?.productId;
+        const image = FrameBuffer(
+          width: 1,
+          height: 1,
+          format: FrameFormat.bgra8888,
+          planes: [],
+        );
         for (final pose
             in label.isEmpty
                 ? [Pose.empty]
                 : [Pose.held, Pose.held, ...entry]) {
           at = at.add(const Duration(milliseconds: 100));
           final match = pose == Pose.held
-              ? await session.frame(Uint8List(1), at)
+              ? await session.cameraPackage(image, 0, at)
               : null;
           session.observeBag(scene(at, pose), match: match);
         }

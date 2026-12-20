@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 
+import 'clip_camera_worker.dart';
 import 'frame_buffer.dart';
 import 'mobile_clip_encoder.dart';
 import 'packing_store.dart';
@@ -11,13 +12,7 @@ typedef ClipHit = ({int id, double score});
 
 /// Unit vectors make the dot product a cosine similarity.
 Float32List _normalize(Float32List vector) {
-  if (vector.length != clipDimensions) {
-    throw const FormatException('Unexpected MobileCLIP output size');
-  }
-  final norm = math.sqrt(vector.fold<double>(0, (sum, v) => sum + v * v));
-  if (!norm.isFinite || norm == 0) {
-    throw const FormatException('Invalid MobileCLIP embedding');
-  }
+  final norm = clipEmbeddingNorm(vector);
   for (var i = 0; i < vector.length; i++) {
     vector[i] /= norm;
   }
@@ -100,7 +95,11 @@ class MobileClipMatcher {
   }) : this.withIndex(MobileClipIndex(open: open));
   MobileClipMatcher.withIndex(this._index);
   final MobileClipIndex _index;
+
+  /// Optional per-frame timings in microseconds for the profile harness.
+  void Function(int preprocess, int inference, int ranking)? onSample;
   ClipEncoder? _encoder;
+  ClipCameraWorker? _camera;
   final _catalog = <int, List<Float32List>>{};
   bool _ready = false, _busy = false, _closed = false;
   bool get ready => _ready && !_closed;
@@ -109,6 +108,7 @@ class MobileClipMatcher {
   /// Publish only the complete index. A partial catalog would artificially
   /// increase the winner's lead over similar, still unindexed products.
   Future<void> prepare(PackingStore store, List<CatalogReference> refs) async {
+    if (_closed || _busy || ready) return;
     _busy = true;
     try {
       await _index._pending;
@@ -128,9 +128,14 @@ class MobileClipMatcher {
           (_catalog[ref.product.id] ??= []).addAll(views);
         }
       }
-      _ready = _catalog.isNotEmpty;
+      if (_closed || _catalog.isEmpty) return;
+      await encoder.warmUp();
+      if (_closed) return;
+      _camera = ClipCameraWorker();
+      await _camera!.start();
+      _ready = true;
     } catch (error) {
-      debugPrint('MobileCLIP index unavailable, using color matching: $error');
+      debugPrint('MobileCLIP index unavailable, using manual review: $error');
     } finally {
       _finish();
     }
@@ -140,25 +145,22 @@ class MobileClipMatcher {
     if (!ready || _busy) return [];
     _busy = true;
     try {
-      final input = await compute(clipCameraInput, (frame, rotation));
+      final sample = onSample;
+      final timer = sample == null ? null : (Stopwatch()..start());
+      final input = await _camera!.convert(frame, rotation);
       if (_closed) return [];
+      final prepared = timer?.elapsedMicroseconds ?? 0;
       final query = _normalize(await _encoder!.encode(input));
-      final hits = <ClipHit>[];
-      for (final entry in _catalog.entries) {
-        var best = -1.0;
-        for (final view in entry.value) {
-          var score = 0.0;
-          for (var i = 0; i < clipDimensions; i++) {
-            score += query[i] * view[i];
-          }
-          best = math.max(best, score);
-        }
-        hits.add((id: entry.key, score: best));
-      }
-      hits.sort((a, b) => b.score.compareTo(a.score));
-      return hits.take(3).toList();
+      final encoded = timer?.elapsedMicroseconds ?? 0;
+      final result = rank(query, _catalog);
+      sample?.call(
+        prepared,
+        encoded - prepared,
+        timer!.elapsedMicroseconds - encoded,
+      );
+      return result;
     } catch (error) {
-      debugPrint('MobileCLIP inference failed, using color matching: $error');
+      debugPrint('MobileCLIP inference failed, using manual review: $error');
       _ready = false;
       return [];
     } finally {
@@ -166,8 +168,39 @@ class MobileClipMatcher {
     }
   }
 
+  /// Compare every reference, retaining only the best view of each product.
+  /// Equal scores must occupy separate slots to preserve the ambiguity test.
+  @visibleForTesting
+  static List<ClipHit> rank(
+    Float32List query,
+    Map<int, List<Float32List>> catalog,
+  ) {
+    ClipHit? first, second, third;
+    for (final entry in catalog.entries) {
+      var best = -1.0;
+      for (final view in entry.value) {
+        var score = 0.0;
+        for (var i = 0; i < clipDimensions; i++) {
+          score += query[i] * view[i];
+        }
+        best = math.max(best, score);
+      }
+      if (first == null || best > first.score) {
+        third = second;
+        second = first;
+        first = (id: entry.key, score: best);
+      } else if (second == null || best > second.score) {
+        third = second;
+        second = (id: entry.key, score: best);
+      } else if (third == null || best > third.score) {
+        third = (id: entry.key, score: best);
+      }
+    }
+    return [?first, ?second, ?third];
+  }
+
   // Experimental match cutoffs, pending wearable calibration.
-  // An ambiguous result is a miss, not a reason to guess from colors.
+  // An ambiguous result is a miss.
   static int? suggestion(List<ClipHit> hits) {
     if (hits.isEmpty || hits.first.score < .71) return null;
     if (hits.length > 1 && hits.first.score - hits[1].score < .06) return null;
@@ -184,6 +217,8 @@ class MobileClipMatcher {
     _busy = false;
     if (ready) return;
     _catalog.clear();
+    _camera?.close();
+    _camera = null;
     _encoder?.close().catchError((Object error) {
       debugPrint('Could not close MobileCLIP: $error');
     });

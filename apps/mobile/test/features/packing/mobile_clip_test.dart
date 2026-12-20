@@ -11,6 +11,7 @@ import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/data/mobile_clip_encoder.dart';
 import 'package:packcheck/features/packing/data/mobile_clip_matcher.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
+import 'package:packcheck/features/packing/domain/engine/packing_engine.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -32,6 +33,10 @@ FrameBuffer _camera(img.Image image) => FrameBuffer(
 class _Encoder implements ClipEncoder {
   int calls = 0;
   bool closed = false;
+  Future<void> Function()? warm;
+  @override
+  Future<void> warmUp() async => warm?.call();
+
   Future<Float32List> Function()? query;
 
   @override
@@ -113,6 +118,24 @@ void main() {
       1,
     );
   });
+
+  for (final size in [6, 31, 100]) {
+    test('top three across $size products keep ties across variants', () {
+      Float32List vector(double value) =>
+          Float32List(clipDimensions)..[0] = value;
+      final catalog = {
+        for (var id = 1; id <= size; id++)
+          id: [vector(id / size), vector(0), vector(-1)],
+      };
+      final query = vector(1);
+      final hits = MobileClipMatcher.rank(query, catalog);
+      expect(hits.map((h) => h.id), [size, size - 1, size - 2]);
+      catalog[1]!.add(vector(1));
+      final tied = MobileClipMatcher.rank(query, catalog);
+      expect(tied.map((h) => h.id), [1, size, size - 1]);
+      expect(MobileClipMatcher.suggestion(tied), isNull);
+    });
+  }
 
   group('merchant photos', () {
     late PackingStore store;
@@ -250,67 +273,240 @@ void main() {
       },
     );
 
+    Future<void> loadReady(PackingSession session) async {
+      final ready = Completer<void>();
+      void listener() {
+        if (session.usingMobileClip) ready.complete();
+      }
+
+      session.addListener(listener);
+      await session.load();
+      await ready.future;
+      session.removeListener(listener);
+    }
+
+    void deposit(PackingSession session, Recognition? match) {
+      expect(match, isNotNull);
+      var at = match!.at;
+      session.observeBag(scene(at, Pose.held), match: match);
+      for (final pose in entry) {
+        at = at.add(const Duration(milliseconds: 100));
+        session.observeBag(scene(at, pose));
+      }
+    }
+
+    test('drops busy and interrupted frames, then offers Review on inference failure', () async {
+      final encoder = _Encoder();
+      final clip = MobileClipMatcher(open: () async => encoder);
+      final session = PackingSession(store, (_) {}, mobileClip: clip);
+      addTearDown(session.dispose);
+      await loadReady(session);
+      await session.manual('1', {7: 2});
+      Future<Recognition?> show() =>
+          session.cameraPackage(frame, 0, DateTime.now());
+      await show();
+      final pending = Completer<Float32List>();
+      encoder.query = () => pending.future;
+      final later = show();
+      expect(session.canDetect, isFalse);
+      final calls = encoder.calls;
+      await show();
+      expect(encoder.calls, calls);
+      session.pause('Interrupted');
+      session.resume();
+      expect(session.canDetect, isFalse);
+      pending.complete(Float32List(clipDimensions)..[0] = 1);
+      await later;
+      expect(await show(), isNull);
+      expect(session.lines.single.packed, 0);
+      deposit(session, await show());
+      expect(session.lines.single.packed, 1);
+
+      encoder.query = () async => throw StateError('Inference failed');
+      await show();
+      expect(session.usingMobileClip, isFalse);
+      expect(encoder.closed, isTrue);
+      expect(session.lines.single.packed, 1);
+      await show();
+      await show();
+      expect(session.lines.single.packed, 1);
+      expect(session.packingStatus, 'Manual review');
+      expect(session.canDetect, isFalse);
+      session.finish();
+      session.correct(session.checks.single.id, lineId: 1);
+      await session.saved;
+      expect(session.view, isA<VerifiedView>());
+    });
+
+    test('preparing blocks live frames until warm-up, then manual for a missing photo', () async {
+      await store.saveCatalog('Cafe', [
+        Product(id: 7, name: 'Drink', photo: 'front.jpg'),
+        Product(id: 9, name: 'Milk', photo: 'missing.jpg'),
+      ]);
+      final warm = Completer<void>();
+      final encoder = _Encoder()..warm = () => warm.future;
+      final clip = MobileClipMatcher(open: () async => encoder);
+      final session = PackingSession(store, (_) {}, mobileClip: clip);
+      addTearDown(session.dispose);
+      final ready = Completer<void>();
+      session.addListener(() {
+        if (session.usingMobileClip && !ready.isCompleted) ready.complete();
+      });
+      await session.load();
+      await session.manual('1', {9: 1, 7: 1});
+      expect(session.packingStatus, 'Preparing MobileCLIP');
+      expect(session.canDetect, isFalse);
+      await session.cameraPackage(frame, 0, DateTime.now());
+      warm.complete();
+      await ready.future;
+      expect(session.packingStatus, 'MobileCLIP · Auto-count');
+      Future<Recognition?> show() =>
+          session.cameraPackage(frame, 0, DateTime.now());
+      await show();
+      expect(session.lines.last.packed, 0);
+      final late = show();
+      session.finish();
+      for (final d in session.checks) {
+        session.correct(d.id);
+      }
+      await late;
+      expect(await show(), isNull);
+      expect(session.lines.last.packed, 0);
+      deposit(session, await show());
+      expect(session.lines.map((l) => l.packed), [0, 1]);
+      expect(session.packingStatus, 'Manual review');
+      expect(session.canDetect, isFalse);
+      session.finish();
+      session.correct(session.checks.single.id, lineId: 1);
+      await session.saved;
+      expect(session.view, isA<VerifiedView>());
+    });
+
     test(
-      'MobileCLIP counts automatically and switching to color cannot recount',
+      'initialization failure notifies the checklist and allows review',
       () async {
-        final encoder = _Encoder();
-        final clip = MobileClipMatcher(open: () async => encoder);
+        final open = Completer<ClipEncoder>();
+        final clip = MobileClipMatcher(open: () => open.future);
         final session = PackingSession(store, (_) {}, mobileClip: clip);
         addTearDown(session.dispose);
-        final ready = Completer<void>();
-        session.addListener(() {
-          if (session.usingMobileClip && !ready.isCompleted) ready.complete();
-        });
         await session.load();
-        await ready.future;
-        await session.manual('1', {7: 2});
-        var at = DateTime.now();
-        DateTime step(Pose pose) {
-          at = at.add(const Duration(milliseconds: 100));
-          session.observeBag(scene(at, pose));
-          return at;
-        }
-
-        final live = _camera(framedPackage());
-        Future<void> show() async {
-          at = at.add(const Duration(milliseconds: 100));
-          final match = await session.cameraPackage(live, 0, at);
-          session.observeBag(scene(at, Pose.held), match: match);
-        }
-
-        await show();
-        final pending = Completer<Float32List>();
-        encoder.query = () => pending.future;
-        final later = session.cameraPackage(frame, 0, DateTime.now());
-        expect(session.canMatchPackage, isFalse);
-        session.pause('Interrupted');
-        session.resume();
-        pending.complete(Float32List(clipDimensions)..[0] = 1);
-        await later;
-        await show();
-        expect(session.lines.single.packed, 0);
-        await show();
-        expect(session.lines.single.packed, 0);
-        entry.forEach(step);
-        expect(session.lines.single.packed, 1);
-
-        encoder.query = () async => throw StateError('Inference failed');
-        await session.cameraPackage(frame, 0, step(Pose.settled));
-        expect(session.usingMobileClip, isFalse);
-        expect(encoder.closed, isTrue);
-        expect(session.lines.single.packed, 1);
-        for (var i = 0; i < 2; i++) {
-          await session.cameraPackage(frame, 0, step(Pose.settled));
-        }
-        expect(session.lines.single.packed, 1);
-        await session.cancel();
-        await session.manual('2', {7: 1});
-        await show();
-        await show();
-        entry.forEach(step);
+        await session.manual('1', {7: 1});
+        expect(session.packingStatus, 'Preparing MobileCLIP');
+        final failed = Completer<void>();
+        session.addListener(() {
+          if (!clip.busy && !failed.isCompleted) failed.complete();
+        });
+        open.completeError(StateError('No model'));
+        await failed.future;
+        expect(session.packingStatus, 'Manual review');
+        session.finish();
+        session.correct(session.checks.single.id, lineId: 1);
         await session.saved;
         expect(session.view, isA<VerifiedView>());
       },
     );
+
+    test(
+      'a failed camera worker releases the model and stays unavailable',
+      () async {
+        final encoder = _Encoder();
+        final clip = MobileClipMatcher(open: () async => encoder);
+        addTearDown(clip.dispose);
+        await clip.prepare(store, await store.references());
+        expect(clip.ready, isTrue);
+        const broken = FrameBuffer(
+          width: 2,
+          height: 2,
+          format: FrameFormat.yuv420,
+          planes: [],
+        );
+        expect(await clip.shortlist(broken, 0), isEmpty);
+        expect(clip.busy, isFalse);
+        expect(clip.ready, isFalse);
+        expect(encoder.closed, isTrue);
+        expect(await clip.shortlist(frame, 0), isEmpty);
+      },
+    );
+
+    test('a pending match cannot credit a replacement order', () async {
+      final encoder = _Encoder();
+      final clip = MobileClipMatcher(open: () async => encoder);
+      final session = PackingSession(store, (_) {}, mobileClip: clip);
+      addTearDown(session.dispose);
+      await loadReady(session);
+      await session.manual('1', {7: 1});
+      Future<Recognition?> show() =>
+          session.cameraPackage(frame, 0, DateTime.now());
+      await show();
+      final started = Completer<void>();
+      final result = Completer<Float32List>();
+      encoder.query = () {
+        started.complete();
+        return result.future;
+      };
+      final pending = show();
+      await started.future;
+      await session.cancel();
+      await session.manual('2', {7: 1});
+      expect(session.canDetect, isFalse);
+      await show();
+      result.complete(Float32List(clipDimensions)..[0] = 1);
+      await pending;
+      encoder.query = null;
+      expect(await show(), isNull);
+      expect(session.lines.single.packed, 0);
+      deposit(session, await show());
+      await session.saved;
+      expect(session.view, isA<VerifiedView>());
+      expect(
+        (await store.orders(active: false)).single.snapshot.orderNumber,
+        '2',
+      );
+    });
+
+    test('only two fresh hits count, then wait for 2.5 s of absence', () async {
+      final encoder = _Encoder();
+      final clip = MobileClipMatcher(open: () async => encoder);
+      final session = PackingSession(store, (_) {}, mobileClip: clip);
+      addTearDown(session.dispose);
+      await loadReady(session);
+      await session.manual('1', {7: 2});
+      final now = DateTime.now();
+      Future<Recognition?> show(int ms, {int index = 0}) {
+        encoder.query = () async => Float32List(clipDimensions)..[index] = 1;
+        return session.cameraPackage(
+          frame,
+          0,
+          now.add(Duration(milliseconds: ms)),
+        );
+      }
+
+      await show(0);
+      await show(0);
+      await show(-700);
+      expect(await show(700), isNull);
+      expect(session.lines.single.packed, 0);
+      deposit(session, await show(800));
+      expect(session.lines.single.packed, 1);
+      Future<void> idle(int ms, int index) {
+        encoder.query = () async => Float32List(clipDimensions)..[index] = 1;
+        return session.analyze(frame, 0, now.add(Duration(milliseconds: ms)));
+      }
+
+      await idle(1700, 0);
+      await idle(3300, 1); // Tied variants, too brief to unlock.
+      await idle(3400, 0);
+      expect(session.lines.single.packed, 1);
+      await idle(6000, 2); // Unknown.
+      expect(await show(6100), isNull);
+      expect(session.lines.single.packed, 1);
+      deposit(session, await show(6200));
+      await session.saved;
+      expect(session.view, isA<VerifiedView>());
+      expect(
+        (await store.orders(active: false)).single.snapshot.packedUnits,
+        2,
+      );
+    });
   });
 }

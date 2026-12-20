@@ -133,7 +133,7 @@ void main() {
       expect(crop.width, crop.height);
       expect(crop.width, lessThan(label.width));
     }
-    expect((await store.references()).single.signature, isNotNull);
+    expect((await store.references()).single.crops, hasLength(2));
     await tap('Manual order');
     await tester.enterText(find.byType(TextField), '1042');
     await tester.testTextInput.receiveAction(TextInputAction.done);

@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -60,28 +59,6 @@ int rotationFor(CameraController camera) {
     DeviceOrientation.landscapeRight => 270,
   };
   return (camera.description.sensorOrientation - device + 360) % 360;
-}
-
-Uint8List encodeFrame((FrameBuffer, int) input) {
-  final (frame, rotation) = input;
-  // Keep live label encoding inside the transfer's frame budget. Receipt
-  // scans still use the separate full-resolution capture above.
-  final scale = math.min(1.0, 640 / math.max(frame.width, frame.height));
-  final width = (frame.width * scale).round(),
-      height = (frame.height * scale).round();
-  final read = pixelReader(frame);
-  final rgb = Int32List(3);
-  final image = img.Image(width: width, height: height);
-  for (int y = 0; y < height; y++) {
-    for (int x = 0; x < width; x++) {
-      read((x / scale).floor(), (y / scale).floor(), rgb);
-      image.setPixelRgb(x, y, rgb[0], rgb[1], rgb[2]);
-    }
-  }
-  return img.encodeJpg(
-    rotation == 0 ? image : img.copyRotate(image, angle: rotation),
-    quality: 80,
-  );
 }
 
 enum PaperState { moving, absent, steady }

@@ -4,8 +4,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 case "${1:-}" in
-  run|test|build) ;;
-  *) echo 'Usage: tool/mobileclip.sh run|test|build [flutter arguments...]' >&2; exit 2 ;;
+  run|test|build|drive) ;;
+  *) echo 'Usage: tool/mobileclip.sh run|test|build|drive [flutter arguments...]' >&2; exit 2 ;;
 esac
 cache=../../.context/tmp/mobileclip
 mkdir -p "$cache"

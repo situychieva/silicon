@@ -241,9 +241,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         error ??
         switch (view) {
           _ when s?.problem != null => 'Paused',
-          ChecklistView() when s?.manualOnly == true => 'Manual review',
-          ChecklistView() =>
-            s?.usingMobileClip == true ? 'MobileCLIP · Bag check' : 'Bag check',
+          ChecklistView() => s!.packingStatus,
           _ => 'On-device OCR',
         };
     final close = IconButton(

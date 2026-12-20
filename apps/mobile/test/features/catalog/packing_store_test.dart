@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:packcheck/features/catalog/catalog.dart';
 import 'package:packcheck/features/catalog/package_registration.dart';
-import 'package:packcheck/features/packing/data/package_matcher.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -116,7 +115,7 @@ void main() {
       final store = await open();
       final item = (await store.products()).single;
       expect(item.photos.single, (original: 'front.jpg', crop: 'front.jpg'));
-      expect((await store.references()).single.signature, isNotNull);
+      expect((await store.references()).single.crops, ['front.jpg']);
       const side = (original: 'package-1.jpg', crop: 'crop-1.jpg');
       final scene = img.Image(width: 288, height: 512);
       img.compositeImage(scene, packagePhoto(blue: true), dstX: 48, dstY: 256);
@@ -140,17 +139,14 @@ void main() {
       expect(await reopened.photo(side.crop), jpeg);
       final reference = (await reopened.references()).single;
       expect(reference.product.id, 9);
-      for (final blue in [true, false]) {
-        final frame = PackageImage.photo(packagePhoto(blue: blue));
-        expect(frame.match({9: reference.signature!}), 9);
-      }
+      expect(reference.crops, ['front.jpg', side.crop]);
 
       // Neither a broken nor a missing primary should hide the other view.
       final front = File('${root.path}/front.jpg');
       await front.writeAsBytes([1, 2, 3]);
       expect((await reopened.references()).single.packagingJpeg, jpeg);
       await front.delete();
-      expect((await reopened.references()).single.signature, isNotNull);
+      expect((await reopened.references()).single.crops, [side.crop]);
       saved.photos.removeAt(0);
       await reopened.saveCatalog('Cafe', [saved]);
       expect((await reopened.products()).single.photo, side.original);

@@ -2,9 +2,9 @@
 
 PackCheck reads a printed restaurant order and helps the packer check each item before handoff. A merchant can import a menu from screenshots or photos and save packaging photos alongside the catalog.
 
-**The [mobile app](apps/mobile/README.md) runs offline.** Receipt scans, menu imports and package labels use native text recognition. Packing also compares packages with local catalog photos. A stable match identifies an item. The experimental bag detector must also see a deposit before the app counts it automatically. Use **Review** for missed or uncertain transfers. The phone stores the catalog and order history locally. No credentials or backend deployment are required.
+**The [mobile app](apps/mobile/README.md) runs offline.** Receipt scanning and menu import use native text recognition. In ordinary builds, use **Review** to confirm packed units. The [noncommercial MobileCLIP research build](apps/mobile/README.md#mobileclip-s0-research-build) uses catalog photos to recognize packages and counts a unit after the bag detector confirms a deposit. The last required unit verifies the order if no checks remain. The phone stores the catalog and order history locally. No credentials or backend deployment are required.
 
-The [local bag replay](apps/mobile/README.md#offline-bag-entry-prototype) counted six of six deposits on the development clip. Accuracy on new recordings remains unmeasured. See the [mobile plan](docs/mobile-plan.md#3-packing-session-and-local-ocr) for the current behavior.
+See the [bag entry prototype](apps/mobile/README.md#offline-bag-entry-prototype) and the [mobile plan](docs/mobile-plan.md#3-packing-session-and-local-ocr) for the current behavior.
 
 ## Contents
 
@@ -46,7 +46,7 @@ The printed receipt can include catalog products and clearly printed items missi
 
 For a different receipt, use a catalog product outside the order for the wrong-item alert and leave one ordered item until after the pause. A correct order can go from receipt to verification hands-free. The wrong-item rehearsal requires confirmation. The target is 9 clean runs in 10 rehearsals with the full demo catalog.
 
-**Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the catalog. The checklist still starts at 0/5. Pack the bottle with the label visible for the [local label check](#off-catalog-items-p0). Repeat with the size covered. The app should ask the packer to check the size before verifying.
+**Off-catalog rehearsal #1044.** Replace Coca-Cola with Fanta Orange 0.5 L and leave Fanta out of the catalog. The checklist still starts at 0/5. Check the printed size on the bottle and use [Review](#off-catalog-items-p0) to confirm it. A visible name alone never triggers a count.
 
 The pitch has three parts:
 
@@ -61,9 +61,9 @@ The pitch has three parts:
 ### Current packing flow
 
 1. Placing a receipt starts one order hands-free using the readable items. If none are clear, rescan or enter the order manually.
-2. Move the receipt aside. Show one item at a time, keeping the package, your hand and the open bag in view through release. Wait for **Packed** or use **Review**.
+2. Move the receipt aside. In **MobileCLIP · Auto-count**, center one item at a time, keeping the package, your hand and the open bag in view through release. Wait for **Packed** or use **Review**.
 3. The Dart engine updates the checklist, reminds the packer of missing products and verifies the order automatically when all counts and checks are complete.
-4. Use **Review** to reconcile the checklist with the bag when evidence is missing.
+4. Use **Review** to reconcile the checklist with the bag in ordinary builds and when evidence is missing.
 
 The local catalog starts empty. In **Restaurant & menu**, add each product with a name and a packaging photo. Save the catalog to make the products available for receipt matching, manual entry and recognition.
 
@@ -158,14 +158,14 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 
 ### How it works
 
-1. The phone compares color and edge maps to the catalog. Two clear matches less than 700 ms apart identify a product. The optional MobileCLIP encoder uses the center crop instead. See the [recognition regression](apps/mobile/README.md#replay-the-six-package-regression).
-2. While searching for an item, native OCR also checks up to two frames per second. Two exact reads of a single label in the same area can identify an item including its size. Partial labels give positioning hints.
+1. The research build prepares MobileCLIP in the background. Only **MobileCLIP · Auto-count** enables automatic counting. **Review** works during preparation, after a model failure and in ordinary builds.
+2. At up to ten samples per second, MobileCLIP compares the center square against all available catalog photos. The phone drops frames while inference is busy. A clear winner in two fresh frames less than 700 ms apart identifies a package.
 3. After a stable recognition, [YOLOE-26n-Seg](apps/mobile/README.md#offline-bag-entry-prototype) checks for a wide paper bag and locates the hand. One tracker follows the matched colors down to the front fold and checks for release. YOLOE stops when the transfer ends or needs review.
 4. Keep one package in hand at a time. Leave at least 2.5 seconds of clear camera observations between identical units. Use **Review** if the opening, hand or package is hidden.
 
 ### Off-catalog items (P0)
 
-Keep the printed name and size on the checklist. The label reader compares normalized units so “Fanta Orange 500 ml” can match “Fanta Orange 0.5 L”. Different flavors or ambiguous labels produce no match. Use **Review** for any items the camera missed.
+The checklist retains the printed name and size. Open **Review** and confirm the correct variant by hand. Only receipt scanning and menu import use OCR.
 
 ### The rules
 
@@ -221,9 +221,11 @@ With caching disabled for all requests, the same token counts would cost about $
 
 ### On-device catalog matching
 
-The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package matching. After a catalog save, the phone builds nine embeddings per new photo in the background from the center crop, four zoom levels and four rotations. The standard build uses color and edge matching.
+The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package matching. After a catalog save, the phone builds nine embeddings per new photo in the background from the center crop, four zoom levels and four rotations. The standard build uses manual review.
 
 During packing, the encoder compares the center of the frame with the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. It ranks products by their closest view and keeps the top three distinct products. A clear winner across two recent frames identifies a package for entry tracking. Open checks still block verification. See the [evaluation plan](docs/mobile-plan.md#7-on-device-catalog-matching).
+
+The [iPhone 17 profile results](docs/benchmarks/mobileclip-iphone-2026-12-20.md) measure recognition on generated frames before the bag check was added. The [short demo check](apps/mobile/README.md#profile-package-counting) now times recognition and a simulated deposit separately.
 
 #### Catalog augmentation benchmark
 
@@ -249,7 +251,7 @@ Every test item had a catalog entry. When we restricted the catalog to six produ
 1. **Place the receipt.** With no active order, the phone shows "Scan receipt". When the receipt is steady, the phone captures one full-resolution JPEG and waits for the read to finish before taking another.
 2. **Read the item list.** [On-device text recognition](apps/mobile/README.md#on-device-receipts) needs only item names and positive whole quantities. Skip unreadable rows and ambiguous products or sizes. Keep clear off-catalog items on this order with `product_id: null`.
 3. **Start packing.** With at least one usable item, the phone assigns a local number such as `S1` and saves the order in SQLite. Printed order numbers and footers are optional. The checklist total includes only the items the app could read.
-4. **Wait for the next receipt.** After verification the phone stops reading labels, clears the active order and waits for the receipt to leave view. Presenting the same receipt again starts a new order.
+4. **Wait for the next receipt.** After verification the phone stops matching packages, clears the active order and waits for the receipt to leave view. Presenting the same receipt again starts a new order.
 
 ### If items are missing
 
@@ -281,7 +283,7 @@ Target for a small menu: from the first screenshot to a saved catalog in under t
 
 ### Packaging photos
 
-Menu photos do not identify packaged food. A plated cheeseburger looks nothing like a wrapped one. Collect one packaging photo per unbranded catalog item and flag any missing photos for review. A clearly labeled bottle can also be checked without a reference via the off-catalog flow. An unmarked wrapper requires a packer check.
+Menu photos do not identify packaged food. A plated cheeseburger looks nothing like a wrapped one. Collect one packaging photo per unbranded catalog item and flag any missing photos for review. A bottle without a reference requires **Review**. An unmarked wrapper requires a packer check.
 
 For [local matching](#on-device-catalog-matching), photograph each variant against a plain background with the name, size and flavor visible. Retake a photo if glare or fingers hide the distinguishing mark. Keep the original for the catalog. Keep the extra views on the device.
 
@@ -303,7 +305,7 @@ The camera fills the screen in both orientations. The checklist overlays the low
 
 ```text
 ┌────────────────────────────────────────────────────┐
-│ ×   Auto-count                      Cancel  Review │
+│ ×   MobileCLIP · Auto-count         Cancel  Review │
 │                                                    │
 │                    LIVE CAMERA                     │
 │ ┌────────────────────────────┐                     │
@@ -396,20 +398,18 @@ Merchant mode also holds the restaurant name and menu import. Save the catalog a
 
 ## 10. Architecture and contracts
 
-The phone owns the packing session. The camera and photo picker feed a single [on-device OCR channel](apps/mobile/lib/features/vision/data/local_ocr.dart). Dart validates receipts, prepares menu drafts and matches labels. Packaging photos are stored as local files for the checklist and [visual matcher](apps/mobile/lib/features/packing/data/package_matcher.dart).
+The phone owns the packing session. The camera and photo picker feed a single [on-device OCR channel](apps/mobile/lib/features/vision/data/local_ocr.dart). Dart validates receipts and prepares menu drafts. Packaging photos are stored as local files for the checklist and [visual matcher](apps/mobile/lib/features/packing/data/mobile_clip_matcher.dart).
 
 ```mermaid
 flowchart LR
     Camera[Camera and photo picker] --> OCR[Apple Vision or bundled ML Kit]
     OCR -->|Receipt rows| Parser[Receipt validation]
     OCR -->|Menu rows| Review[Merchant review]
-    OCR -->|Live label text| Detection[Product detection]
     Catalog[Local catalog] --> Parser
+    Camera -->|Live frames| Match[MobileCLIP research build]
+    Catalog -->|Cached views| Match --> Detection[Product detection]
     Detection -->|Stable recognition| Bag[YOLOE bag and hand check]
     Bag --> Rim[Single deposit tracker] --> Engine
-    Camera --> Match[Visual matcher]
-    Catalog --> Match --> Detection
-    Catalog --> Detection
     Review -->|Save| Catalog
     Parser --> Engine[Pure Dart packing engine]
     Engine --> Session[Riverpod session]
@@ -460,7 +460,7 @@ Recorded in the first two hours and extended every time a live run fails. Each c
 | 12 | P1: two cheeseburgers, one after the other | Two adds |
 | 13 | P1: one item in each hand | Two adds |
 
-Use scripted observations for automatic packing rules, including late results, corrections and duplicate confirmations. Use real JPEGs for receipt and label OCR tests. Check that a confirmed transfer counts once and that holding or obscuring a label cannot count a unit. Interrupt a read and relaunch the app. Confirm that the saved order, pending checks and packed quantities survive.
+Use scripted observations for automatic packing rules, including late results, corrections and duplicate confirmations. Use real JPEGs for receipt and menu OCR tests. Check that a confirmed transfer counts once and that holding or obscuring a label cannot count a unit. Interrupt a read and relaunch the app. Confirm that the saved order, pending checks and packed quantities survive.
 
 ### Targets
 
@@ -483,9 +483,9 @@ These are targets to check, not results. The measured clip results go in the pit
 | Problem | Fallback |
 |---|---|
 | The mount is late or swings too much | The same app with the phone on a stand at chest height |
-| Labels are unreadable or the camera stops | Open **Review** to check missing items by hand. |
+| A visual match is uncertain or the camera stops | Open **Review** to check missing items by hand. |
 | The phone cannot read any items | Reposition and rescan. Manual entry is available for a complete catalog order. |
-| A clearly printed product is absent from the catalog | Keep it on the checklist and match its printed name and size to the package label. |
+| A clearly printed product is absent from the catalog | Keep it on the checklist and confirm its name and size in **Review**. |
 | Menu import fails | Retake the unreadable page or enter products manually. |
 | AirPlay fails | USB cable and QuickTime Player, New Movie Recording, with the iPhone as the camera |
 
@@ -500,7 +500,7 @@ These are targets to check, not results. The measured clip results go in the pit
 - No model training.
 - Setup from the menu the restaurant already has.
 - The packer shows the receipt and then each package to the camera. Manual entry is available if the receipt cannot be read.
-- A missing catalog entry stays on the checklist. The app can match a visible package label to its printed name and size.
+- A missing catalog entry stays on the checklist. The packer confirms its printed name and size in **Review**.
 
 Say these plainly, because the judges will ask:
 

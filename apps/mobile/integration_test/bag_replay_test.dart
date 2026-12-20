@@ -8,6 +8,7 @@ import 'package:packcheck/features/catalog/package_registration.dart';
 import 'package:packcheck/features/packing/application/session.dart';
 import 'package:packcheck/features/packing/data/bag_entry_detector.dart';
 import 'package:packcheck/features/packing/data/frame_buffer.dart';
+import 'package:packcheck/features/packing/data/mobile_clip_matcher.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:packcheck/features/packing/data/yolo_bag_detector.dart';
 import 'package:packcheck/features/packing/domain/bag_frame.dart';
@@ -21,7 +22,7 @@ void main() {
   const stream = bool.fromEnvironment('CAMERA_STREAM');
   const dir = String.fromEnvironment('BAG_FRAMES');
   testWidgets(
-    'replay six real deposits with native ONNX, OCR and catalog matching',
+    'replay six real deposits with MobileCLIP and YOLOE',
     (tester) async {
       final root = await Directory.systemTemp.createTemp('clip');
       addTearDown(() => root.delete(recursive: true));
@@ -55,14 +56,23 @@ void main() {
       var at = start;
       final cues = <Cue>[];
       final detector = _MeasuredDetector();
+      Future<void> prepare(PackingSession session) async {
+        await session.load();
+        while (session.mobileClip!.busy) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(session.usingMobileClip, isTrue);
+      }
+
       final session = PackingSession(
         store,
         cues.add,
         detector: detector,
+        mobileClip: MobileClipMatcher(),
         clock: stream ? DateTime.now : () => at,
       );
       addTearDown(session.dispose);
-      await session.load();
+      await prepare(session);
       await session.manual('clip', {for (var id = 1; id <= 6; id++) id: 1});
       final source = await File('$dir/camera.bgra').open();
       addTearDown(source.close);
@@ -160,9 +170,14 @@ void main() {
       for (final (id, first) in pickups.indexed) {
         final last = windows[id].$1 - 1;
         final abortCues = <Cue>[];
-        final abort = PackingSession(store, abortCues.add, clock: () => at);
+        final abort = PackingSession(
+          store,
+          abortCues.add,
+          mobileClip: MobileClipMatcher(),
+          clock: () => at,
+        );
         try {
-          await abort.load();
+          await prepare(abort);
           await abort.manual('abort-$id', {for (var i = 1; i <= 6; i++) i: 1});
           var approached = false;
           for (final i in [
