@@ -314,10 +314,7 @@ class _SplashScreenState extends State<SplashScreen>
                                     child: Opacity(
                                       opacity: taglineIn,
                                       child: Transform.translate(
-                                        offset: Offset(
-                                          0,
-                                          14 * (1 - taglineIn),
-                                        ),
+                                        offset: Offset(0, 14 * (1 - taglineIn)),
                                         child: Text(
                                           'Catch mistakes during packing.',
                                           key: const Key('splash-tagline'),
@@ -431,7 +428,8 @@ class _BackdropAuraPainter extends CustomPainter {
 
     // 1. Soft cream radial halo behind the hero character.
     final haloStrength =
-        (0.24 * (1 - (burstRipple - 1).abs().clamp(0.0, 1.0)) + 0.58 * auraBloom)
+        (0.24 * (1 - (burstRipple - 1).abs().clamp(0.0, 1.0)) +
+                0.58 * auraBloom)
             .clamp(0.0, 0.58);
     if (haloStrength > 0.005) {
       final radius = stageSize * (0.62 + 0.26 * auraBloom);
@@ -523,8 +521,7 @@ class _BackdropAuraPainter extends CustomPainter {
       for (final (delta, baseRadius, phaseShift) in stars) {
         final pulse = reduceMotion
             ? 1.0
-            : 0.78 +
-                  0.22 * math.sin(ambientTwinkle * math.pi * 4 + phaseShift);
+            : 0.78 + 0.22 * math.sin(ambientTwinkle * math.pi * 4 + phaseShift);
         final r = baseRadius * Curves.easeOutBack.transform(appear) * pulse;
         if (r <= 0.4) continue;
         _drawFourPointStar(
@@ -673,8 +670,7 @@ class _Stage extends StatelessWidget {
     final leapArc = 4.0 * friesLeap * (1.0 - friesLeap);
 
     // Squash & stretch stays volume-preserving (sx * sy ≈ 1).
-    final entryStretch =
-        math.sin(friesIn * math.pi) * (1.0 - friesIn) * 0.24;
+    final entryStretch = math.sin(friesIn * math.pi) * (1.0 - friesIn) * 0.24;
     final hopStretch = (hopWave - 0.35 * panicEnv) * 0.08;
     final crouchSquash = friesCrouch * (1.0 - friesLeap) * 0.16;
     final leapStretch = leapArc * 0.16;
@@ -693,9 +689,10 @@ class _Stage extends StatelessWidget {
         (8.0 * friesCrouch * (1.0 - friesLeap)) -
         (size * 0.21 * friesLeap) -
         (size * 0.17 * leapArc);
-    final friesOpacity = ((friesIn * 4.2).clamp(0.0, 1.0) *
-            (1.0 - Curves.easeInCubic.transform(friesLeap)))
-        .clamp(0.0, 1.0);
+    final friesOpacity =
+        ((friesIn * 4.2).clamp(0.0, 1.0) *
+                (1.0 - Curves.easeInCubic.transform(friesLeap)))
+            .clamp(0.0, 1.0);
 
     // --- Mascot physics: buoyant stride-in from right, catch squash, living strut cycle.
     final mascotSpring = _SplashScreenState._spring(
@@ -908,12 +905,7 @@ class _ViewfinderPainter extends CustomPainter {
         lerpDouble(-10.0, 2.0, frameIn)! -
         squeeze +
         (8.0 * frameOut);
-    final rect = Rect.fromLTRB(
-      insetX,
-      topY,
-      size.width - insetX,
-      bottomY,
-    );
+    final rect = Rect.fromLTRB(insetX, topY, size.width - insetX, bottomY);
     final arm = size.width * 0.12;
     final r = 10.0;
 
@@ -1166,9 +1158,7 @@ class _StatusCard3D extends StatelessWidget {
                     if (showBack && sheen > 0 && sheen < 1)
                       Positioned.fill(
                         child: IgnorePointer(
-                          child: CustomPaint(
-                            painter: _CardSheenPainter(sheen),
-                          ),
+                          child: CustomPaint(painter: _CardSheenPainter(sheen)),
                         ),
                       ),
                   ],

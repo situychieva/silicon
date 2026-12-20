@@ -225,7 +225,7 @@ With caching disabled for all requests, the same token counts would cost about $
 
 ### On-device catalog matching
 
-The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package matching. After a catalog save, the phone builds nine embeddings per new photo in the background from the center crop, four zoom levels and four rotations. The standard build uses manual review.
+The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package matching. After a catalog save, the phone builds one embedding per new photo in the background using the same 60% center crop as the live camera. The standard build uses manual review.
 
 During packing, the encoder compares the center of the frame with the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. It ranks products by their closest view and keeps the top three distinct products. A clear winner across two recent frames identifies a package for entry tracking. Open checks still block verification. See the [evaluation plan](docs/mobile-plan.md#7-on-device-catalog-matching).
 
@@ -287,9 +287,9 @@ Target for a small menu: from the first screenshot to a saved catalog in under t
 
 ### Packaging photos
 
-Menu photos do not identify packaged food. A plated cheeseburger looks nothing like a wrapped one. Collect one packaging photo per unbranded catalog item and flag any missing photos for review. A bottle without a reference requires **Review**. An unmarked wrapper requires a packer check.
+Menu photos do not identify packaged food. A plated cheeseburger looks nothing like a wrapped one. Collect at least one packaging photo per unbranded catalog item and flag any missing photos for review. A bottle without a reference requires **Review**. An unmarked wrapper requires a packer check.
 
-For [local matching](#on-device-catalog-matching), photograph each variant against a plain background with the name, size and flavor visible. Retake a photo if glare or fingers hide the distinguishing mark. Keep the original for the catalog. Keep the extra views on the device.
+For [local matching](#on-device-catalog-matching), photograph each variant against a plain background with the name, size and flavor visible. When adding a product, choose [**Rotate 5s**](apps/mobile/README.md#packaging-photos) and turn the package once to capture up to ten photos. Retake a photo if glare or fingers hide the distinguishing mark.
 
 In the demo the presenter photographs one item live. The rest are done beforehand.
 

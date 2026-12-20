@@ -93,7 +93,7 @@ void main() {
       final red = packagePhoto(), blue = packagePhoto(blue: true);
       await File('${root.path}/a.jpg').writeAsBytes(img.encodeJpg(red));
       await File('${root.path}/b.jpg').writeAsBytes(img.encodeJpg(blue));
-      // Tied distractors exercise ambiguity and all nine views per product.
+      // Tied distractors exercise ambiguity with one photo per product.
       await store.saveCatalog('Test', [
         Product(id: 1, name: 'Target', photo: 'a.jpg'),
         for (var i = 2; i <= size; i++)

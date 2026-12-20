@@ -79,7 +79,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | 4 | Menu image batch | Mix gallery screenshots and camera photos. Show thumbnails, remove, retake and add pages. | 11–15h |
 | 5 | Menu extraction | Local OCR, busy indicator, review or retry. | 11–15h |
 | 6 | Catalog review | Group by category, add, edit or remove products, flag conflicts and save once to SQLite. | 11–15h |
-| 7 | Inventory and packaging | Edit products and capture or replace one [clear packaging photo](../README.md#packaging-photos) per variant. | 11–15h |
+| 7 | Inventory and packaging | Edit products and capture or replace up to ten [packaging photos](../README.md#packaging-photos) per variant. | 11–15h |
 | 13 | Integration | Rehearse the whole live flow on the phone alone, then mirror it. | 15–18h |
 | 14 | Order history (P1) | Optional local list and detail view if earlier P1 items and integration are complete. | Before freeze if time permits |
 | 15 | Demo polish | Scripted preview, recorded-footage fallback, AirPlay check, copy and typography. | 18–21h |
@@ -114,18 +114,18 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 ## 7. On-device catalog matching
 
-The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) indexes nine views per new photo after catalog save, using the center crop, four zooms and four rotations. When packing opens, it fills gaps in the cache and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames identifies the package for bag entry verification.
+The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) indexes each new photo once after catalog save, using the same 60% center crop as live frames. A five-second rotation supplies up to ten real photos. When packing opens, it fills gaps in the cache and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames identifies the package for bag entry verification.
 
 ### Further index experiments
 
 1. **Mobile** uses the same encoder weights and preprocessing on both platforms. Check that the same packaging photos give the same product rankings on iPhone and Android before testing live capture.
-2. For each approved packaging photo from item 7, encode the original view and the [20 deterministic variations](benchmarks/packaging-2026-12-19.md#reference-views) in the background. Keep each normalized 512-value vector with its product ID. Discard the temporary images. At 100 products with one photo each, the vectors alone take about 4.1 MiB (`100 × 21 × 512 × 4` bytes).
+2. Keep one normalized 512-value vector per approved packaging photo from item 7. At 100 products with ten photos each, the vectors alone take about 2 MiB (`100 × 10 × 512 × 4` bytes).
 3. Separate indexes by merchant, encoder and preprocessing version. Replace a product's vectors when its packaging photo changes and remove deleted products. Skip missing or stale references. A failed rebuild must leave **Review** and the checklist available.
 
 ### Compare against the live path
 
 - **Mobile** searches at about 15 frames per second. Score each product by its highest cosine similarity across views. Log the top three distinct product IDs, scores and lead over second place against the frame sequence number. Never filter by the order.
-- **AI** labels the [packing clips](../README.md#the-clip-set) independently of the matcher. Compare the original alone, five zoom views, the current nine views and all 21 views on identical pickups. Keep unseen products, empty hands, covered sizes and withdrawals in the evaluation.
+- **AI** labels the [packing clips](../README.md#the-clip-set) independently of the matcher. Compare one photo, a full rotation and the [earlier augmentation experiments](benchmarks/packaging-2026-12-19.md#reference-views) on identical pickups. Keep unseen products, empty hands, covered sizes and withdrawals in the evaluation.
 - The **Dart engine** continues to make all packing decisions. Preserve the [manual fallback](../README.md#off-catalog-items-p0) for unknowns. A local shortlist cannot establish that a pickup crossed the bag opening.
 
 ### Before using predictions in live decisions

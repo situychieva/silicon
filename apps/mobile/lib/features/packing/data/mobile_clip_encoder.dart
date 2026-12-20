@@ -11,13 +11,24 @@ import 'frame_buffer.dart';
 
 const clipSide = 256;
 const clipDimensions = 512;
-const clipZooms = [.60, .40, .50, .75, .90];
-const clipRotations = [-30, -15, 15, 30];
-final clipViewCount = clipZooms.length + clipRotations.length;
+const clipCropFraction = .60;
 const clipModel = 'mobileclip_s0_17d3c037.onnx';
 
+int _cropSide(int width, int height) =>
+    math.max(1, (math.min(width, height) * clipCropFraction).round());
+
+/// Use the same center square as live frames, once per catalog photo.
 /// The ONNX export takes planar RGB in [0, 1], with no mean subtraction.
-Float32List _tensor(img.Image square) {
+Float32List clipPhotoInput(Uint8List jpeg) {
+  final source = decodeUpright(jpeg);
+  final side = _cropSide(source.width, source.height);
+  final square = img.copyCrop(
+    source,
+    x: (source.width - side) ~/ 2,
+    y: (source.height - side) ~/ 2,
+    width: side,
+    height: side,
+  );
   final image = img.copyResize(
     square,
     width: clipSide,
@@ -38,41 +49,6 @@ Float32List _tensor(img.Image square) {
   return result;
 }
 
-List<Float32List> clipPhotoInputs(Uint8List jpeg) {
-  final image = decodeUpright(jpeg);
-  final short = math.min(image.width, image.height);
-
-  Float32List view(double zoom, {int angle = 0}) {
-    // Keep the crop size relative to the original, before rotation expands
-    // the canvas. This preserves the label scale and avoids padded corners.
-    final size = math.max(1, (short * zoom).round());
-    final source = angle == 0
-        ? image
-        : img.copyRotate(
-            image,
-            angle: angle,
-            interpolation: img.Interpolation.linear,
-          );
-    // The camera and zooms truncate half pixels. The rotation trial rounded.
-    int offset(int length) =>
-        angle == 0 ? (length - size) ~/ 2 : ((length - size) / 2).round();
-    return _tensor(
-      img.copyCrop(
-        source,
-        x: offset(source.width),
-        y: offset(source.height),
-        width: size,
-        height: size,
-      ),
-    );
-  }
-
-  return [
-    for (final zoom in clipZooms) view(zoom),
-    for (final angle in clipRotations) view(clipZooms.first, angle: angle),
-  ];
-}
-
 /// Resize the center square directly into planar RGB. Rotation is a change
 /// of output strides, so it happens *after* sampling, as for copyRotate.
 Float32List clipCameraInput((FrameBuffer, int) input, {Float32List? output}) {
@@ -85,10 +61,7 @@ Float32List clipCameraInput((FrameBuffer, int) input, {Float32List? output}) {
     270 => (plane - n, -n, 1),
     _ => throw ArgumentError.value(rotation, 'rotation'),
   };
-  final side = math.max(
-    1,
-    (math.min(frame.width, frame.height) * clipZooms.first).round(),
-  );
+  final side = _cropSide(frame.width, frame.height);
   final left = (frame.width - side) ~/ 2;
   final top = (frame.height - side) ~/ 2;
   final read = pixelReader(frame);
