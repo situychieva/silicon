@@ -79,10 +79,11 @@ void main() {
 
     await tap('Restaurant & menu');
     await tap('Add');
+    await tap('Gallery');
+    await waitFor('Using original photo');
     await tester.enterText(find.byKey(const Key('product-name')), 'Burger');
     await tester.testTextInput.receiveAction(TextInputAction.done);
-    await tap('Choose');
-    await tap('Apply');
+    await tap('Add to inventory');
     await tap('Save');
     await waitFor('Start packing');
     expect(await store.merchant(), isEmpty);
@@ -103,7 +104,9 @@ void main() {
     await waitFor('Burger');
     await tester.tap(find.byTooltip('Manage packaging photos'));
     await tester.pumpAndSettle();
-    await tap('Take');
+    await tap('Add angle');
+    await tap('Gallery');
+    await waitFor('Using original photo');
     await tap('Apply');
     await waitFor('2 photos');
     await tester.enterText(find.byType(TextField), 'Test kitchen');
@@ -129,9 +132,8 @@ void main() {
     expect(await store.photo(product.photo!), jpeg);
     expect(product.photos, hasLength(2));
     for (final view in product.photos) {
-      final crop = img.decodeJpg(await store.photo(view.crop))!;
-      expect(crop.width, crop.height);
-      expect(crop.width, lessThan(label.width));
+      expect(view.crop, view.original);
+      expect(await store.photo(view.crop), jpeg);
     }
     expect((await store.references()).single.crops, hasLength(2));
     await tap('Manual order');

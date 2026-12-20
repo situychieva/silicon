@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:packcheck/features/catalog/catalog.dart';
-import 'package:packcheck/features/catalog/package_registration.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -121,7 +120,7 @@ void main() {
       img.compositeImage(scene, packagePhoto(blue: true), dstX: 48, dstY: 256);
       final original = await File('${root.path}/side.jpg')
           .writeAsBytes(img.encodeJpg(scene));
-      final jpeg = registerPackagePhoto(await original.readAsBytes());
+      final jpeg = img.encodeJpg(packagePhoto(blue: true));
       item.photos.add(side);
       await store.saveCatalog(
         'Cafe',
@@ -156,6 +155,35 @@ void main() {
       expect(await original.exists(), isTrue);
     },
   );
+
+  test('an uncropped photo saves exactly once and can be removed', () async {
+    final root = await Directory.systemTemp.createTemp('catalog_original');
+    addTearDown(() => root.delete(recursive: true));
+    final store = await PackingStore.open(
+      databaseFactoryFfi,
+      inMemoryDatabasePath,
+      root,
+    );
+    addTearDown(store.db.close);
+    final bytes = img.encodeJpg(img.Image(width: 320, height: 480));
+    final file = await File('${root.path}/source.jpg').writeAsBytes(bytes);
+    const full = (original: 'package-1.jpg', crop: 'package-1.jpg');
+    await store.saveCatalog(
+      'Cafe',
+      [
+        Product(name: 'Juice', photos: [full]),
+      ],
+      pending: {full: (original: file, crop: null)},
+    );
+    expect((await store.products()).single.photos, [full]);
+    expect(await store.photo(full.original), bytes);
+    expect((await store.references()).single.packagingJpeg, isNotNull);
+    expect((await store.references()).single.crops, isEmpty);
+    expect(await root.list().length, 2);
+    await store.saveCatalog('Cafe', []);
+    expect(await root.list().length, 1);
+    expect(await file.readAsBytes(), bytes);
+  });
 
   test(
     'failed save rolls back new files and retains the previous views',

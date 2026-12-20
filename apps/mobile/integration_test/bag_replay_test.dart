@@ -46,7 +46,7 @@ void main() {
       for (final t in refs) {
         final bytes = await File('$dir/$t.jpg').readAsBytes();
         await File('${root.path}/$t.jpg')
-            .writeAsBytes(registerPackagePhoto(bytes));
+            .writeAsBytes(await registerPackagePhoto(bytes) ?? bytes);
       }
       await store.saveCatalog('Replay', [
         for (final (i, t) in refs.indexed)
