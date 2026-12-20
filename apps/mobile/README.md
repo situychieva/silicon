@@ -1,6 +1,6 @@
 # PackCheck mobile (Flutter, iPhone)
 
-PackCheck runs on one phone. Receipt scans and menu import use on-device text recognition. Live packing and photo replay also compare the visible packaging with the merchant's catalog photos. The phone keeps the catalog, packaging photos and order history locally. No API key or network connection is needed.
+PackCheck runs on one phone. Receipt scans and menu import use on-device text recognition. During packing, the phone compares visible packaging with the merchant's catalog photos. The phone keeps the catalog, packaging photos and order history locally. No API key or network connection is needed.
 
 ## Run
 
@@ -17,7 +17,6 @@ flutter run --profile -d <iphone>
 3. Open **Start packing** in landscape or portrait. The camera follows the screen as it turns. Center a light [printed receipt](#on-device-receipts) in the guide. Use **Capture** if automatic capture misses. Remove and reposition a rejected receipt or choose **Manual order**.
 4. During packing, show one label or lid at a time, facing the camera for about half a second. The phone checks colors and edges against the full catalog up to ten times per second. Two recent matches can show a **Looks like** suggestion. Separately, two consecutive matching text reads can show a label hint. Similar wrappers can be confused, and items on the counter may be visible.
 5. **Check the product and tap once per packed unit** in split view or full camera. Tap its row or the suggestion with the check icon, even if the row is hidden under **+N more**. The checklist updates on screen, with haptic feedback for confirmations and alerts. Use **Finish** to review missing items. These controls work even if the camera fails. Verified orders appear in **Order history**. **Cancel** drops the order without saving it and frees its number. Remove the receipt before scanning again.
-6. **Replay packing photos** runs the same local text and packaging checks on selected photos in order. Enter a manual order, then choose photos. Confirmations stay in memory and leave real orders untouched.
 
 Run `flutter test integration_test -d <simulator>` to exercise native OCR, catalog editing, packing confirmations and history. Rehearse camera capture with real packaging on a physical phone.
 
@@ -97,7 +96,7 @@ Switch between merchant and packing mode with `context.go(...)`, not `push`. Eac
 
 ## Packing engine
 
-The pure Dart engine handles checklist confirmations, reminders, checks and verification. `test/features/packing/engine/` also exercises automatic counting rules with scripted hand and bag observations. Live recognition and replay provide suggestions only. They never generate hand or bag observations or change counts without confirmation.
+The pure Dart engine handles checklist confirmations, reminders, checks and verification. `test/features/packing/engine/` also exercises automatic counting rules with scripted hand and bag observations. Live recognition provides suggestions only. It never generates hand or bag observations or changes counts without confirmation.
 
 ## iOS
 

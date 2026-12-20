@@ -26,8 +26,8 @@ void main() {
   late PackingSession session;
   late List<Cue> cues;
   final jpeg = Uint8List(3);
-  Future<void> start({bool replay = false}) async {
-    session = PackingSession(store, cues.add, replay: replay);
+  Future<void> start() async {
+    session = PackingSession(store, cues.add);
     await session.load();
   }
 
@@ -73,7 +73,7 @@ void main() {
     );
     await container.read(storeProvider.future);
     final ready = Completer<PackingSession>();
-    container.listen(sessionProvider(false), (_, next) {
+    container.listen(sessionProvider, (_, next) {
       if (!ready.isCompleted && next != null && next.ready) {
         ready.complete(next);
       }
@@ -198,7 +198,7 @@ void main() {
     session.dispose();
     await File('${root.path}/burger.jpg')
         .writeAsBytes(img.encodeJpg(packagePhoto()));
-    await start(replay: true);
+    await start();
     await session.manual('151', {1: 1});
     final sample = PackageImage.photo(packagePhoto());
     Future<void> show() => session.packageFrame(sample, DateTime.now());
@@ -219,7 +219,10 @@ void main() {
       'Not ordered · Cheeseburger',
     );
     expect((session.view as ChecklistView).suggestedLineId, isNull);
-    expect(await store.orders(active: true), isEmpty);
+    expect(
+      (await store.orders(active: true)).single.snapshot.orderNumber,
+      '152',
+    );
   });
 
   test('a failed frame leaves Finish and manual checks available', () async {
@@ -437,20 +440,6 @@ void main() {
     expect((await store.orders(active: true)).single.snapshot.orderNumber, '7');
   });
 
-  test('replay does not modify production history or session', () async {
-    await session.manual('1', {1: 2});
-    session.dispose();
-    await start(replay: true);
-    await session.manual('1', {1: 1});
-    mockOcr((_) async => boxes(['Cheeseburger']));
-    await frame();
-    await frame();
-    expect(session.lines.single.packed, 0);
-    session.markPacked(1);
-    expect(session.view, isA<VerifiedView>());
-    expect((await store.orders(active: true)).single.snapshot.totalUnits, 2);
-    expect(await store.orders(active: false), isEmpty);
-  });
   test('menu merging flags conflicts and keeps sizes distinct', () async {
     final items = <Product>[];
     mergeMenu(items, const [

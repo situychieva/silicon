@@ -1,6 +1,6 @@
 # PackCheck — Mobile plan (Flutter)
 
-The [mobile app](../apps/mobile/README.md) runs the entire packing session on the phone. Receipts, menu pages, live frames and replay photos use native text recognition. Packaging photos stay in app storage. A laptop is optional for screen mirroring.
+The [mobile app](../apps/mobile/README.md) runs the entire packing session on the phone. Receipts, menu pages and live frames use native text recognition. Packaging photos stay in app storage. A laptop is optional for screen mirroring.
 
 ## 0. Working rules
 
@@ -44,8 +44,8 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 
 ### Live labels and recovery
 
-- Compare small color and edge maps with the entire local photo catalog up to ten times per second. Show a suggestion after two recent matches. A packer can tap the suggestion to confirm one unit of an unfinished line. See the [replay test](../apps/mobile/README.md#replay-the-six-package-regression).
-- Sample up to two JPEGs per second during packing. Run one local OCR read at a time and drop late results after an interruption or order change. Replay uses the same reader and an in-memory order.
+- Compare small color and edge maps with the entire local photo catalog up to ten times per second. Show a suggestion after two recent matches. A packer can tap the suggestion to confirm one unit of an unfinished line. See the [video regression](../apps/mobile/README.md#replay-the-six-package-regression).
+- Sample up to two JPEGs per second during packing. Run one local OCR read at a time and drop late results after an interruption or order change.
 - Show a label hint when two consecutive frames identify the same catalog or off-catalog item. Prefer exact matches and accept partial names made of whole words when only one product fits. Skip ambiguous names and conflicting sizes. Never infer a hand, a bag, a drop or a packed quantity from OCR.
 - Tap a checklist row or a visual suggestion to confirm one packed unit. The [packing engine](../README.md#the-rules) also supports richer hand and bag observations for scripted tests. Those observations have no live source.
 - Save counts and open checks locally. On interruption, stop camera work, clear hints and preserve progress. Manual confirmation and Finish remain available. Check the bag after a long interruption.
@@ -70,7 +70,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | 1 | Private iPhone setup | Check signing and permissions. Check native OCR with a generated JPEG. | 0–2h |
 | 2 | Camera and data | Test full-resolution stills then 4 fps JPEG capture at about 960 px. Time local OCR and an on-screen test alert. Set up SQLite and prepare scripted observations in parallel. | 0–2h |
 | 8 | Packing shell and receipt | Landscape preview, wakelock, session recovery, automatic capture, read, validation and duplicate guard. Add rescan and manual entry after the first match. | 2–5h, fallback 5–11h |
-| 9 | Frame analysis | Camera and replay sources, local label matching, interruption and recovery. | 2–5h |
+| 9 | Frame analysis | Camera frames, local label matching, interruption and recovery. | 2–5h |
 | 10 | Live checklist | Dart counting and Riverpod views. Show progress for the whole order and reveal unfinished rows in receipt order with "+N more" for overflow. | 2–5h |
 | 11 | Alerts and feedback | Wrong, extra, missing, unknown and blocked-view rules, label checks, full-screen alerts and haptics. | 5–11h |
 | 12 | Verification loop | Finish, manual corrections, automatic verification, success screen and reset. Exercise restart and late responses. | 5–11h |
@@ -97,7 +97,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 ## 6. Mobile acceptance checklist
 
-- [ ] With the phone offline, read a receipt, import a menu and check package labels in live mode and replay. No photos or text leave the phone.
+- [ ] With the phone offline, read a receipt, import a menu and check package labels with the live camera. No photos or text leave the phone.
 - [ ] Placing receipt #1042 opens the five-item checklist hands-free.
 - [ ] An item list alone starts an order. Unclear lines are skipped. If no items are usable, repositioning and manual fallback both work.
 - [ ] On #1044 a visible Fanta label can show a hint. Covering the label or taking it out of view leaves the count unchanged.
