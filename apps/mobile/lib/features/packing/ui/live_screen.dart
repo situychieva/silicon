@@ -274,7 +274,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final s = _session = ref.watch(sessionProvider(widget.replay));
     final failed = ref.watch(storeProvider).hasError;
-    final announce = ref.watch(announceItemsProvider);
     final view = widget.replay
         ? s?.view ?? const ScanView.searching()
         : ref.watch(packingViewProvider);
@@ -321,19 +320,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
             child: const Text(
               'Manual order',
               style: TextStyle(color: PackColors.scanFrame),
-            ),
-          ),
-        if (view is ChecklistView && announce.hasValue)
-          IconButton(
-            key: const Key('announce-items'),
-            tooltip: announce.value!
-                ? 'Stop saying item names'
-                : 'Say item names',
-            color: Colors.white,
-            onPressed: () =>
-                ref.read(announceItemsProvider.notifier).set(!announce.value!),
-            icon: Icon(
-              announce.value! ? Icons.record_voice_over : Icons.voice_over_off,
             ),
           ),
         if (view is ChecklistView && s.checks.isEmpty)

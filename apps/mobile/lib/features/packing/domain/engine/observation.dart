@@ -41,7 +41,7 @@ final class LabelMatchedLine extends LabelOutcome {
 final class LabelNotOnOrder extends LabelOutcome {
   const LabelNotOnOrder(this.observed);
 
-  /// Name and variant as read, for the spoken warning.
+  /// Name and variant as read, for the on-screen warning.
   final String observed;
 }
 

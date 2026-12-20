@@ -28,7 +28,7 @@ The [mobile app](../apps/mobile/README.md) runs the entire packing session on th
 | Local data | Start with an empty SQLite catalog. Save products locally and keep packaging photos in app storage. |
 | Rules | Pure Dart consumes validated observations, timer ticks and manual actions. It returns updated state and feedback events. |
 | Session | Riverpod serializes changes, persists them in SQLite and exposes the current view. Keep session state independent of the screen lifecycle. |
-| Feedback | Native iOS speech through `flutter_tts`, `HapticFeedback` and short sounds. Play once per event, never on a widget rebuild. |
+| Feedback | Show progress, reminders and alerts on screen. Trigger `HapticFeedback` once per confirmation or alert, never on a widget rebuild. |
 
 Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP dependencies. The screen reads `packingViewProvider` for live state.
 
@@ -36,10 +36,10 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 
 ### Starting and resuming an order
 
-1. Open the local session. If there is an active order, restore its number, line IDs, quantities, counts and unresolved checks from SQLite. Skip the receipt scan and start announcement on resume.
+1. Open the local session. If there is an active order, restore its number, line IDs, quantities, counts and unresolved checks from SQLite. Skip the receipt scan on resume.
 2. Otherwise show "Scan receipt". When a receipt settles in the preview, capture one full-resolution JPEG and run [local receipt OCR](../apps/mobile/README.md#on-device-receipts) without uploading the still. Pause further scans until it finishes. Discard replies from abandoned scans.
 3. Validate the [whole receipt](../README.md#7-order-source) locally. Ask for a rescan on unreadable or ambiguous text. Manual entry for a complete catalog order uses the same validation and duplicate checks.
-4. Save the active order and reserve its printed number in the same transaction. Reject reuse within this session, even after verification. Announce the number and total units once. Begin checking package labels.
+4. Save the active order and reserve its printed number in the same transaction. Reject reuse within this session, even after verification. Show the order number and total units on the checklist. Begin checking package labels.
 5. On verification, stop label checks, clear the active order and retain its used number. Show success and wait for the old receipt to leave view before scanning again.
 
 ### Live labels and recovery
@@ -68,11 +68,11 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 |---|---|---|---|
 | 0 | Vision interface | Agree on OCR box fields and prepare fixtures. | 0–1h |
 | 1 | Private iPhone setup | Check signing and permissions. Check native OCR with a generated JPEG. | 0–2h |
-| 2 | Camera and data | Test full-resolution stills then 4 fps JPEG capture at about 960 px. Time local OCR and a spoken test alert. Set up SQLite and prepare scripted observations in parallel. | 0–2h |
+| 2 | Camera and data | Test full-resolution stills then 4 fps JPEG capture at about 960 px. Time local OCR and an on-screen test alert. Set up SQLite and prepare scripted observations in parallel. | 0–2h |
 | 8 | Packing shell and receipt | Landscape preview, wakelock, session recovery, automatic capture, read, validation and duplicate guard. Add rescan and manual entry after the first match. | 2–5h, fallback 5–11h |
 | 9 | Frame analysis | Camera and replay sources, local label matching, interruption and recovery. | 2–5h |
-| 10 | Live checklist | Dart counting and Riverpod views. Speak the start, show progress for the whole order, and reveal unfinished rows in receipt order with "+N more" for overflow. | 2–5h |
-| 11 | Alerts and feedback | Wrong, extra, missing, unknown and blocked-view rules, label checks, full-screen alerts, speech, haptics and beeps. | 5–11h |
+| 10 | Live checklist | Dart counting and Riverpod views. Show progress for the whole order and reveal unfinished rows in receipt order with "+N more" for overflow. | 2–5h |
+| 11 | Alerts and feedback | Wrong, extra, missing, unknown and blocked-view rules, label checks, full-screen alerts and haptics. | 5–11h |
 | 12 | Verification loop | Finish, manual corrections, automatic verification, success screen and reset. Exercise restart and late responses. | 5–11h |
 | 3 | Restaurant setup | Store the restaurant name locally and route to import or inventory. | 11–15h |
 | 4 | Menu image batch | Mix gallery screenshots and camera photos. Show thumbnails, remove, retake and add pages. | 11–15h |
@@ -93,17 +93,16 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | JPEG encoding is too slow | Measure in an isolate on the phone in the first two hours. Try a Swift encoder through a method channel if needed. |
 | Label text is missing or ambiguous | Let the packer check the package and tap the corresponding order line. |
 | OCR or camera fails | Show Retry and keep manual entry, confirmation and Finish available. |
-| Uzbek voice is missing on iOS | Use English or Russian speech and keep the original product names and variants. |
 | iOS signing | Confirm the bundle ID and team on the demo device in the first two hours. |
 
 ## 6. Mobile acceptance checklist
 
 - [ ] With the phone offline, read a receipt, import a menu and check package labels in live mode and replay. No photos or text leave the phone.
-- [ ] Placing receipt #1042 starts the five-item checklist and spoken prompt hands-free.
+- [ ] Placing receipt #1042 opens the five-item checklist hands-free.
 - [ ] Incomplete and ambiguous reads start no order. Repositioning and manual fallback both work.
 - [ ] On #1044 a visible Fanta label can show a hint. Covering the label or taking it out of view leaves the count unchanged.
 - [ ] Two off-catalog sizes remain distinct after restart. Confirming one updates only its row. “Nothing added” leaves counts unchanged.
-- [ ] Repeat scans, retries and app restarts never duplicate orders, ticks or start announcements.
+- [ ] Repeat scans, retries and app restarts never duplicate orders or ticks.
 - [ ] One tap confirms one unit. Progress includes hidden rows. A missing item or unresolved check blocks verification.
 - [ ] A unique catalog label absent from the order can show a warning without changing the count.
 - [ ] After verification, leaving the old receipt in view starts nothing. A new receipt starts the next order in the same session.
@@ -134,4 +133,4 @@ Item 16 tests whether MobileCLIP-S0 can narrow the [full catalog](../README.md#o
 
 - [ ] On each device, report index build time, storage, sustained frame rate, median and p95 time from capture to shortlist, dropped frames, battery use and thermal behavior over a 30-minute run.
 - [ ] Set similarity and lead cutoffs on separate calibration clips. On unseen wearable clips, report top-1 and top-3 accuracy for known items, false matches for unknowns, correct accepts and manual checks. Count by pickup so repeated views of one item cannot inflate accuracy.
-- [ ] Replay any proposed change to counting inputs against all eleven P0 clips. Require zero false automatic matches, zero incorrect verifications and spoken alerts within the [team targets](../README.md#targets). Keep packer confirmation for uncertain cases.
+- [ ] Replay any proposed change to counting inputs against all eleven P0 clips. Require zero false automatic matches, zero incorrect verifications and on-screen alerts within the [team targets](../README.md#targets). Keep packer confirmation for uncertain cases.

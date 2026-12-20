@@ -156,20 +156,6 @@ class PackingStore {
   Future<String> merchant() async =>
       (await db.query('merchant')).firstOrNull?['name'] as String? ?? '';
 
-  /// Speak each item's name as it goes into the bag. On unless turned off.
-  Future<bool> announceItems() async =>
-      (await db.query(
-        'settings',
-        where: 'key=?',
-        whereArgs: [_announceItems],
-      )).firstOrNull?['value'] !=
-      'off';
-  Future<void> setAnnounceItems(bool on) => db.insert('settings', {
-    'key': _announceItems,
-    'value': on ? 'on' : 'off',
-  }, conflictAlgorithm: ConflictAlgorithm.replace);
-  static const _announceItems = 'announce_items';
-
   Future<void> saveCatalog(
     String name,
     List<Product> items, {

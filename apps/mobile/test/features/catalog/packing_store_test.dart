@@ -96,32 +96,6 @@ void main() {
   );
 
   test(
-    'item names are spoken until turned off, also after an upgrade',
-    () async {
-      final root = await Directory.systemTemp.createTemp('announce_setting');
-      addTearDown(() => root.delete(recursive: true));
-      final path = '${root.path}/packing.db';
-      final old = await PackingStore.open(databaseFactoryFfi, path, root);
-      await old.db.execute('DROP TABLE settings');
-      await old.db.execute('DROP TABLE package_photos');
-      await old.db.setVersion(2);
-      await old.db.close();
-
-      final store = await PackingStore.open(databaseFactoryFfi, path, root);
-      expect(await store.announceItems(), isTrue);
-      await store.setAnnounceItems(false);
-      expect(await store.announceItems(), isFalse);
-      await store.db.close();
-
-      final reopened = await PackingStore.open(databaseFactoryFfi, path, root);
-      addTearDown(reopened.db.close);
-      expect(await reopened.announceItems(), isFalse);
-      await reopened.setAnnounceItems(true);
-      expect(await reopened.announceItems(), isTrue);
-    },
-  );
-
-  test(
     'a v3 photo survives the upgrade and works beside a new angle',
     () async {
       final root = await Directory.systemTemp.createTemp('v3_catalog');
