@@ -53,6 +53,7 @@ void main() {
       'СПАСИБО! ЖДЕМ ВАС СНОВА!',
     ]) as OrderAccepted;
     expect(order.totalUnits, 13);
+    expect(order.receiptWarning, isNull);
     expect(order.lines.map((l) => l.name), dishes.map((d) => d.$1));
   });
 
@@ -79,6 +80,7 @@ void main() {
       (fries, 2),
       (pie, 1),
     ]);
+    expect(order.receiptWarning, '3 of 9 items read · Check receipt');
   });
 
   test('an invoice needs only adjacent item and quantity rows', () {
@@ -125,8 +127,21 @@ void main() {
       ]);
       expect(order.lines.last.name, 'Fanta Orange');
       expect(order.lines.last.variant, '0.5 L');
+      expect(order.receiptWarning, isNull);
     },
   );
+
+  test('compares printed units to accepted quantities, not rows', () {
+    const rows = ['2 x French fries', 'French fries x1', '2 x Fanta'];
+    String? warning(List<String> input) =>
+        (check(input) as OrderAccepted).receiptWarning;
+    expect(warning(rows), isNull);
+    expect(warning([...rows, 'Items: 5']), isNull);
+    expect(warning([...rows, 'Items: 6']), '5 of 6 items read · Check receipt');
+    expect(warning([...rows, '4 items']), 'Item count differs · Check receipt');
+    expect(warning([...rows, 'Pie x?']), 'Some items unclear · Check receipt');
+    expect(warning(['Order #123', ...rows, 'Total 95000']), isNull);
+  });
 
   test('keeps prices separate from quantities', () {
     final order = check([
@@ -228,6 +243,12 @@ void main() {
       'Items: 3',
     ], catalog: products);
     expect((order as OrderAccepted).lines.single.productId, 8);
+    expect(order.receiptWarning, '1 of 3 items read · Check receipt');
+    final noCount = check(['1 x Cola', '1 x Coca-Cola 1 L'], catalog: products);
+    expect(
+      (noCount as OrderAccepted).receiptWarning,
+      'Some items unclear · Check receipt',
+    );
   });
 
   test('manual entry rejections ask to enter, not print', () {

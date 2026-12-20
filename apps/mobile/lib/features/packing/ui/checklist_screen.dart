@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
@@ -15,10 +17,12 @@ class ChecklistScreen extends StatelessWidget {
     this.preview,
     this.photos,
     this.onPacked,
+    this.onShowAll,
   });
   final Widget? preview;
   final Map<int, Widget>? photos;
   final ValueChanged<int>? onPacked;
+  final VoidCallback? onShowAll;
 
   final ChecklistView view;
   final double scale;
@@ -38,6 +42,8 @@ class ChecklistScreen extends StatelessWidget {
               tone: PackTone.light,
               scale: s,
             ),
+            if (view.receiptWarning case final warning?)
+              _ReceiptWarning(warning),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.only(top: 26 * s, bottom: 14 * s),
@@ -55,6 +61,7 @@ class ChecklistScreen extends StatelessWidget {
                       scale: s,
                       photos: photos,
                       onPacked: onPacked,
+                      onShowAll: onShowAll,
                     );
                     if (isPortrait(constraints.biggest)) {
                       return Column(
@@ -86,16 +93,18 @@ class ChecklistScreen extends StatelessWidget {
 }
 
 /// Unfinished lines in receipt order. When they don't all fit, the last row
-/// reads "+N more". Confirming items makes room for the next lines.
+/// opens the full list. Confirming items makes room for the next lines.
 class _RemainingPanel extends StatelessWidget {
   const _RemainingPanel({
     required this.view,
     required this.scale,
     this.photos,
     this.onPacked,
+    this.onShowAll,
   });
   final Map<int, Widget>? photos;
   final ValueChanged<int>? onPacked;
+  final VoidCallback? onShowAll;
 
   final ChecklistView view;
   final double scale;
@@ -106,7 +115,7 @@ class _RemainingPanel extends StatelessWidget {
     final labelHeight = 36 * s;
     final captionHeight = 46 * s;
     final rowHeight = 56 * s;
-    final moreHeight = 40 * s;
+    final moreHeight = math.max(44.0, 40 * s);
     final remaining = view.remaining;
 
     return LayoutBuilder(
@@ -162,17 +171,11 @@ class _RemainingPanel extends StatelessWidget {
             if (hidden > 0)
               SizedBox(
                 height: moreHeight,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '+$hidden more',
-                    key: const Key('more-lines'),
-                    style: TextStyle(
-                      fontSize: 21 * s,
-                      fontWeight: FontWeight.w600,
-                      color: PackColors.muted,
-                    ),
-                  ),
+                child: _MoreLines(
+                  hidden: hidden,
+                  onTap: onShowAll,
+                  color: PackColors.brand,
+                  fontSize: 21 * s,
                 ),
               ),
             SizedBox(
@@ -275,12 +278,14 @@ class ChecklistOverlay extends StatelessWidget {
     required this.view,
     required this.scale,
     this.onPacked,
+    this.onShowAll,
     this.maxLines = 3,
   });
 
   final ChecklistView view;
   final double scale;
   final ValueChanged<int>? onPacked;
+  final VoidCallback? onShowAll;
   final int maxLines;
 
   @override
@@ -302,6 +307,8 @@ class ChecklistOverlay extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             OrderHeader(progress: view.progress, tone: tone, scale: s),
+            if (view.receiptWarning case final warning?)
+              _ReceiptWarning(warning),
             SizedBox(height: 6 * s),
             for (final line in shown)
               Material(
@@ -348,14 +355,11 @@ class ChecklistOverlay extends StatelessWidget {
                 ),
               ),
             if (hidden > 0)
-              Text(
-                '+$hidden more',
-                key: const Key('more-lines'),
-                style: TextStyle(
-                  fontSize: 18 * s,
-                  fontWeight: FontWeight.w600,
-                  color: tone.foreground.withValues(alpha: .7),
-                ),
+              _MoreLines(
+                hidden: hidden,
+                onTap: onShowAll,
+                color: PackColors.scanFrame,
+                fontSize: 18 * s,
               ),
             SizedBox(height: 6 * s),
             Align(
@@ -365,6 +369,159 @@ class ChecklistOverlay extends StatelessWidget {
                 onPacked: onPacked,
                 scale: s,
                 overlay: true,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReceiptWarning extends StatelessWidget {
+  const _ReceiptWarning(this.message);
+  final String message;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    liveRegion: true,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      margin: const EdgeInsets.only(top: 6),
+      decoration: BoxDecoration(
+        color: PackColors.missing,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const Icon(
+            Icons.warning_amber_rounded,
+            size: 20,
+            color: PackColors.onMissing,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              message,
+              style: const TextStyle(
+                color: PackColors.onMissing,
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _MoreLines extends StatelessWidget {
+  const _MoreLines({
+    required this.hidden,
+    required this.onTap,
+    required this.color,
+    required this.fontSize,
+  });
+  final int hidden;
+  final VoidCallback? onTap;
+  final Color color;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    hint: 'Show all remaining items',
+    child: Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 44),
+          child: Row(
+            children: [
+              Text(
+                '+$hidden more',
+                key: const Key('more-lines'),
+                style: TextStyle(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Icon(Icons.expand_more, color: color),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// A scrollable view of the same order. Keep full names and sizes visible
+/// here even when the camera layout has to abbreviate them.
+class RemainingItemsSheet extends StatelessWidget {
+  const RemainingItemsSheet({
+    super.key,
+    required this.view,
+    required this.onPacked,
+  });
+  final ChecklistView view;
+  final ValueChanged<int> onPacked;
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = view.remaining;
+    final progress = view.progress;
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Remaining items',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                Text('${progress.packed}/${progress.expected} packed'),
+                IconButton(
+                  tooltip: 'Close checklist',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            if (view.receiptWarning case final warning?)
+              _ReceiptWarning(warning),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ListView.builder(
+                itemCount: lines.length,
+                itemBuilder: (context, index) {
+                  final line = lines[index];
+                  return ListTile(
+                    key: ValueKey('remaining-${line.lineId}'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(line.product.displayName),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('${line.packed}/${line.expected}'),
+                        const SizedBox(width: 12),
+                        const Icon(Icons.add_task, color: PackColors.brand),
+                      ],
+                    ),
+                    onTap: () => onPacked(line.lineId),
+                  );
+                },
               ),
             ),
           ],

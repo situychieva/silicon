@@ -330,6 +330,29 @@ void main() {
     },
   );
   test(
+    'an incomplete scan starts immediately and retains its warning on resume',
+    () async {
+      mockOcr((_) async => boxes(['2 x French fries', 'Items: 3']));
+      await session.scan(() async => jpeg);
+      String? warning() => (session.view as ChecklistView).receiptWarning;
+      expect(warning(), '2 of 3 items read · Check receipt');
+      expect(session.checks, isEmpty);
+      session.markPacked(1);
+      await session.saved;
+      session.dispose();
+      await start();
+      expect(warning(), '2 of 3 items read · Check receipt');
+      expect(session.lines.single.packed, 1);
+      session.markPacked(1);
+      await session.saved;
+      expect(session.view, isA<VerifiedView>());
+      session.dispose();
+      await start();
+      await session.manual('manual', {1: 1});
+      expect(warning(), isNull);
+    },
+  );
+  test(
     'off-catalog sizes remain distinct across manual confirmation and recovery',
     () async {
       var rows = [

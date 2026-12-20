@@ -57,6 +57,7 @@ void main() {
     order as OrderAccepted;
     expect(order.orderNumber, isNotEmpty);
     expect(order.totalUnits, 5);
+    expect(order.receiptWarning, '5 of 6 items read · Check receipt');
     expect(order.lines.first.name, 'Cheeseburger');
     expect(order.lines.last.productId, cola.id);
   });

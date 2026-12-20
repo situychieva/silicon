@@ -256,7 +256,7 @@ Every test item had a catalog entry. When we restricted the catalog to six produ
 
 ### If items are missing
 
-Check the list against the paper before packing. For example, “Cola” with two possible catalog sizes is skipped. Cancel and rescan if needed. If no rows are usable, the phone stays on the scan screen. Manual entry requires an unused order number and valid catalog items.
+Check the list against the paper before packing. For example, “Cola” with two possible catalog sizes is skipped. An amber **Check receipt** banner flags a detected gap or a mismatch with the printed item count. It does not delay packing or block verification. Cancel and rescan if needed. If no rows are usable, the phone stays on the scan screen. Manual entry requires an unused order number and valid catalog items.
 
 ### Check legibility in the first two hours
 
@@ -347,7 +347,7 @@ Packing also turns to portrait. The camera sits above the remaining list, and al
 └────────────────────────────────────────────────────┘
 ```
 
-- Unfinished lines are shown in receipt order. Completed lines drop off. If the rest do not fit, the last row reads "+N more". There is no scrolling.
+- Unfinished lines are shown in receipt order. Completed lines drop off. Tap **+N more** to scroll through the full list and confirm any remaining item.
 - Identical products are one line with a counter. Show the printed name and variant for off-catalog items.
 - An alert takes the whole screen until it is resolved.
 
