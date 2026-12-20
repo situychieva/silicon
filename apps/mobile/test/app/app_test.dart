@@ -43,7 +43,7 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: PackCheckApp()));
     await tester.pumpAndSettle();
 
-    expect(find.text('packcheck'), findsOneWidget);
+    expect(find.text('PackCheck'), findsOneWidget);
     expect(find.text('Start packing'), findsOneWidget);
     expect(find.text('Restaurant & menu'), findsOneWidget);
     expect(find.text('Order history'), findsOneWidget);
@@ -51,9 +51,7 @@ void main() {
     expect(find.text('Say item names'), findsNothing);
     expect(
       find.text(
-        const bool.fromEnvironment('MOBILECLIP')
-            ? 'Receipts and menus are read on this device. Center one photographed item at a time for MobileCLIP. Tap Review for other items.'
-            : 'Receipts and menus are read on this device. Tap Review to confirm each packed item.',
+        'Receipts, menus and package labels are read on this device. Show one item at a time to count it automatically.',
       ),
       findsOneWidget,
     );
@@ -76,7 +74,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Home'));
     await tester.pumpAndSettle();
-    expect(find.text('packcheck'), findsOneWidget);
+    expect(find.text('PackCheck'), findsOneWidget);
     expect(orientationCalls.last, ['DeviceOrientation.portraitUp']);
   });
 }

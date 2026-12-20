@@ -30,27 +30,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: Routes.home,
         pageBuilder: (context, state) => CustomTransitionPage<void>(
           key: state.pageKey,
-          transitionDuration: const Duration(milliseconds: 420),
+          transitionDuration: const Duration(milliseconds: 360),
           child: const OrientationLock.portrait(child: HomeScreen()),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            final curved = CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutQuart,
-            );
-            return FadeTransition(
-              opacity: curved,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: const Offset(0, 0.025),
-                  end: Offset.zero,
-                ).animate(curved),
-                child: ScaleTransition(
-                  scale: Tween<double>(begin: 0.98, end: 1.0).animate(curved),
-                  child: child,
+          transitionsBuilder: (context, animation, secondaryAnimation, child) =>
+              FadeTransition(
+                opacity: CurvedAnimation(
+                  parent: animation,
+                  curve: Curves.easeOutCubic,
                 ),
+                child: child,
               ),
-            );
-          },
         ),
       ),
       GoRoute(path: Routes.inventory, builder: (_, _) => const CatalogScreen()),

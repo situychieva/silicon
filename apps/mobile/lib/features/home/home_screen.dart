@@ -20,9 +20,25 @@ class HomeScreen extends StatelessWidget {
             children: [
               const SizedBox(height: 16),
               const Center(child: PackLogoBadge(size: 72)),
-              const SizedBox(height: 18),
-              const Center(child: PackLogo(scale: 1.2)),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
+              Text.rich(
+                TextSpan(
+                  style: text.displaySmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.0,
+                    color: PackColors.ink,
+                  ),
+                  children: const [
+                    TextSpan(text: 'Pack'),
+                    TextSpan(
+                      text: 'Check',
+                      style: TextStyle(color: PackColors.brand),
+                    ),
+                  ],
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
               Text(
                 'AI packing assistant for HoReCa',
                 style: text.titleMedium?.copyWith(color: PackColors.muted),
@@ -48,9 +64,7 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                const bool.fromEnvironment('MOBILECLIP')
-                    ? 'Receipts and menus are read on this device. Center one photographed item at a time for MobileCLIP. Tap Review for other items.'
-                    : 'Receipts and menus are read on this device. Tap Review to confirm each packed item.',
+                'Receipts, menus and package labels are read on this device. Show one item at a time to count it automatically.',
                 key: const Key('env-label'),
                 style: text.bodySmall,
                 textAlign: TextAlign.center,

@@ -9,9 +9,9 @@ import 'package:sqflite/sqflite.dart';
 
 import '../../catalog/catalog.dart';
 import '../../catalog/legacy_samples.dart';
-import '../../catalog/package_registration.dart';
 import '../domain/engine/order.dart';
 import '../domain/engine/packing_engine.dart';
+import 'package_matcher.dart';
 
 final storeProvider = FutureProvider<PackingStore>((ref) async {
   final root = await getApplicationSupportDirectory();
@@ -20,16 +20,18 @@ final storeProvider = FutureProvider<PackingStore>((ref) async {
 
 typedef PendingPhoto = ({File original, Uint8List crop});
 
-/// Keep the first readable thumbnail and all usable reference angles.
+/// The checklist thumbnail and matcher share one background image decode.
 class CatalogReference {
   const CatalogReference({
     required this.product,
     this.packagingJpeg,
+    this.signature,
     this.crops = const [],
   });
 
   final CatalogProduct product;
   final Uint8List? packagingJpeg;
+  final PackageSignature? signature;
   final List<String> crops;
 }
 
@@ -277,6 +279,7 @@ class PackingStore {
   ) {
     return items.map((p) {
       Uint8List? thumbnail;
+      final signatures = <PackageSignature>[];
       final crops = <String>[];
       for (final view in p.photos) {
         try {
@@ -285,14 +288,19 @@ class PackingStore {
           thumbnail ??= view.original == view.crop
               ? encodeResizedJpeg(image, 384)
               : bytes;
-          if (hasPackageDetail(image)) crops.add(view.crop);
+          final signature = PackageImage.photo(image).reference();
+          if (signature != null) {
+            signatures.add(signature);
+            crops.add(view.crop);
+          }
         } catch (_) {
-          // A missing or damaged view must not hide the other angles or block packing.
+          // A missing or damaged view must not hide the other angles or block OCR.
         }
       }
       return CatalogReference(
         product: p.catalog,
         packagingJpeg: thumbnail,
+        signature: PackageSignature.combine(signatures),
         crops: crops,
       );
     }).toList();

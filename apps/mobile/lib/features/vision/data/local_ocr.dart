@@ -10,7 +10,7 @@ const _channel = MethodChannel('packcheck/text_ocr');
 
 enum OcrFailure implements Exception { timeout, unavailable }
 
-/// Menus can use the readable rows of a partial scan.
+/// Menus and label hints can use the readable rows of a partial scan.
 Future<List<String>> readTextRows(Uint8List jpeg) async => [
   for (final row in await recognizeText(jpeg))
     if (row.problem == null) row.text,

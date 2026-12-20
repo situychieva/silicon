@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import '../packing/data/package_matcher.dart';
 import 'catalog.dart';
 
 /// Run once when a merchant picks a photo. Preview and match the *same* JPEG.
@@ -25,38 +26,14 @@ Uint8List registerPackagePhoto(Uint8List bytes) {
         )
       : crop;
   final jpeg = img.encodeJpg(preview, quality: 90);
-  if (!hasPackageDetail(img.decodeJpg(jpeg)!)) {
+  // Use the live matcher's detail check after compression. A plain patch
+  // cannot produce a signature even if its color is very distinctive.
+  if (PackageImage.photo(img.decodeJpg(jpeg)!).reference() == null) {
     throw const FormatException(
       'Too little detail. Retake in good light with the label in focus.',
     );
   }
   return jpeg;
-}
-
-/// Require printed detail after compression. Sample brightness at the same
-/// scale for new crops and for legacy, potentially rectangular photos.
-bool hasPackageDetail(img.Image image) {
-  const side = 72, radius = 31;
-  final short = math.min(image.width, image.height);
-  int scaled(int n) => (n * side / short).round().clamp(side, side * 2);
-  final w = scaled(image.width), h = scaled(image.height);
-  final row = Uint8List(w);
-  var total = 0, edges = 0;
-  for (var y = 0; y < h; y++) {
-    final dy = y - h ~/ 2;
-    final sy = ((y + .5) * image.height / h).floor();
-    for (var x = 0; x < w; x++) {
-      final dx = x - w ~/ 2;
-      final p = image.getPixel(((x + .5) * image.width / w).floor(), sy);
-      final luma = (p.r + 2 * p.g + p.b) ~/ 4;
-      if (dx * dx + dy * dy <= radius * radius) {
-        total++;
-        if ((luma - row[x - 1]).abs() + (luma - row[x]).abs() > 50) edges++;
-      }
-      row[x] = luma;
-    }
-  }
-  return edges >= .04 * total;
 }
 
 /// Downweight colors seen around the border (often the counter or a bag).
@@ -91,10 +68,11 @@ Float32List _salience(img.Image image) {
 }
 
 // Search at a fixed resolution, regardless of the camera resolution.
-// Weight the middle of each disc most heavily.
+// Weight the middle of each disc most heavily, like the live matcher.
 img.Image _locate(img.Image image, int short) {
   const side = 96;
-  // Sample finer steps on small subjects.
+  // Sample finer steps on small subjects. Large labels can tolerate
+  // coarser steps because the matcher only uses the inner disc.
   const radii = [12, 14, 16, 18, 20, 22, 24, 28];
   final scale = short / side;
   final small = img.copyResize(

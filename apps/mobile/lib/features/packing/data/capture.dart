@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
@@ -59,6 +60,26 @@ int rotationFor(CameraController camera) {
     DeviceOrientation.landscapeRight => 270,
   };
   return (camera.description.sensorOrientation - device + 360) % 360;
+}
+
+Uint8List encodeFrame((FrameBuffer, int) input) {
+  final (frame, rotation) = input;
+  final scale = math.min(1.0, 960 / math.max(frame.width, frame.height));
+  final width = (frame.width * scale).round(),
+      height = (frame.height * scale).round();
+  final read = pixelReader(frame);
+  final rgb = Int32List(3);
+  final image = img.Image(width: width, height: height);
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      read((x / scale).floor(), (y / scale).floor(), rgb);
+      image.setPixelRgb(x, y, rgb[0], rgb[1], rgb[2]);
+    }
+  }
+  return img.encodeJpg(
+    rotation == 0 ? image : img.copyRotate(image, angle: rotation),
+    quality: 80,
+  );
 }
 
 enum PaperState { moving, absent, steady }
@@ -195,23 +216,9 @@ class PhoneCamera {
   int _version = 0;
   Future<void> _queue = Future.value();
   bool _closed = false;
-
-  // CameraController.dispose does not cancel its frame subscription.
-  static Future<void> _release(CameraController? controller) async {
-    if (controller == null) return;
-    if (controller.value.isStreamingImages) {
-      try {
-        await controller.stopImageStream();
-      } on CameraException {
-        // The platform may already have interrupted the camera.
-      }
-    }
-    await controller.dispose();
-  }
-
   Future<void> setMode({
-    required ResolutionPreset? resolution,
-    void Function(CameraImage, CameraController)? onImage,
+    required bool? packing,
+    required void Function(CameraImage, CameraController) onImage,
     required VoidCallback onError,
   }) {
     final version = ++_version;
@@ -219,15 +226,15 @@ class PhoneCamera {
     camera.value = null;
     _queue = _queue
         .then((_) async {
-          await _release(old);
-          if (version != _version || resolution == null) return;
+          await old?.dispose();
+          if (version != _version || packing == null) return;
           final back = (await availableCameras()).firstWhere(
             (c) => c.lensDirection == CameraLensDirection.back,
           );
           if (version != _version) return;
           final c = CameraController(
             back,
-            resolution,
+            packing ? ResolutionPreset.high : ResolutionPreset.max,
             enableAudio: false,
             imageFormatGroup: Platform.isIOS
                 ? ImageFormatGroup.bgra8888
@@ -237,13 +244,13 @@ class PhoneCamera {
             await c.initialize();
             await _lockToScreen(c);
             await c.setFlashMode(FlashMode.off);
-            if (version == _version && onImage != null) {
+            if (version == _version) {
               await c.startImageStream((image) {
                 if (version == _version) onImage(image, c);
               });
             }
             if (version != _version) {
-              await _release(c);
+              await c.dispose();
               return;
             }
             camera.value = c;
@@ -255,7 +262,7 @@ class PhoneCamera {
               }
             });
           } catch (_) {
-            await _release(c);
+            await c.dispose();
             rethrow;
           }
         })
@@ -323,6 +330,6 @@ class PhoneCamera {
     _version++;
     final old = camera.value;
     camera.dispose();
-    _queue.then((_) => _release(old));
+    _queue.then((_) => old?.dispose());
   }
 }

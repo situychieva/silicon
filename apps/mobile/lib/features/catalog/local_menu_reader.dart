@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
+import '../packing/domain/engine/label_matching.dart';
 import '../vision/data/local_ocr.dart';
-import '../vision/domain/product_label.dart';
 import 'catalog.dart';
 
 /// Read pages one at a time and only merge once the whole batch succeeds.
