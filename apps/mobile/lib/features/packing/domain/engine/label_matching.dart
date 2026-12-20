@@ -105,7 +105,7 @@ bool _partialLabel(
 
 /// Only a full name and variant can identify a line for counting. A partial
 /// match can still help the packer position the label.
-typedef VisibleLabel = ({String caption, int? lineId});
+typedef VisibleLabel = ({String caption, int? lineId, String? exactLabel});
 
 VisibleLabel? matchVisibleLabel(
   List<String> rows,
@@ -148,12 +148,47 @@ VisibleLabel? matchVisibleLabel(
     label = match.label;
     if (match.key == row && _letter.hasMatch(words)) exact = true;
   }
-  if (label == null) return null;
+  if (label == null) {
+    // A fully read, different size of the same named product is a wrong
+    // item even when that size is missing from the restaurant catalog.
+    if (seen.length == 1) {
+      final row = seen.single;
+      if (row.size != null &&
+          _letter.hasMatch(row.words) &&
+          candidates.any(
+            (c) =>
+                c.key.words == row.words &&
+                c.key.size != null &&
+                c.key.size != row.size,
+          )) {
+        return (
+          caption: 'Not ordered · ${rows.first}',
+          lineId: null,
+          exactLabel: rows.first,
+        );
+      }
+    }
+    return null;
+  }
+  final exactLabel = exact ? label : null;
   final line = lines.where((l) => l.label == label).singleOrNull;
-  if (line == null) return (caption: 'Not ordered · $label', lineId: null);
-  if (line.complete) return (caption: 'Already packed · $label', lineId: null);
+  if (line == null) {
+    return (
+      caption: 'Not ordered · $label',
+      lineId: null,
+      exactLabel: exactLabel,
+    );
+  }
+  if (line.complete) {
+    return (
+      caption: 'Already packed · $label',
+      lineId: null,
+      exactLabel: exactLabel,
+    );
+  }
   return (
     caption: exact ? 'Label matches $label' : 'Show full label · $label',
     lineId: exact ? line.lineId : null,
+    exactLabel: exactLabel,
   );
 }

@@ -45,10 +45,11 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 ### Live labels and recovery
 
 - Compare color and edge maps with the entire local photo catalog up to ten times per second. Two clear matches less than 700 ms apart identify a package. See the [video regression](../apps/mobile/README.md#replay-the-six-package-regression).
-- Sample up to two JPEGs per second for local OCR. Two consecutive exact matches less than two seconds apart identify a catalog or off-catalog line. Ignore receipt details, ambiguous names and conflicting sizes. Partial matches only prompt the packer to show the full label.
-- Count one unit of an unfinished line per appearance, including hidden lines. A photo match and OCR of the same package share one count. Allow another unit of the same line after 2.5 seconds out of view. A camera stall or matcher switch alone cannot rearm it.
+- While looking for a product, sample up to two JPEGs per second for local OCR. Two consecutive exact single-row matches in overlapping positions less than two seconds apart identify a catalog or off-catalog line. Ignore receipt details, ambiguous names and conflicting sizes. Partial matches only prompt the packer to show the full label.
+- A stable match starts the [offline detector](../apps/mobile/README.md#offline-bag-entry-prototype) on that capture. YOLOE checks the bag and hand only during the transfer. One tracker follows the recognized crop behind the front fold. A confirmed release advances the line, including hidden lines. Identical units require a fresh clear interval and a new transfer.
+- Stop tracking after release. Confirm wrong or extra items after putting them back. Reverse a count before verification with **Review → Remove a packed item → Remove one**.
 - Save counts and open checks locally. Discard stale results after interruptions, corrections and order changes. **Review** remains available for missed items and camera failures. Check the bag after a long interruption.
-- Verify automatically once all quantities are complete and no checks remain. The [packing engine](../README.md#the-rules) also supports scripted hand and bag observations. The camera cannot detect bag entry.
+- Verify automatically once all quantities are complete and no checks or transfers remain. Live and simulated observations use the same [packing rules](../README.md#the-rules).
 
 ### Off-catalog items and corrections
 
@@ -113,7 +114,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 ## 7. On-device catalog matching
 
-The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) indexes nine views per new photo after catalog save, using the center crop, four zooms and four rotations. When packing opens, it fills gaps in the cache and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames counts one unit of a matching unfinished line.
+The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) indexes nine views per new photo after catalog save, using the center crop, four zooms and four rotations. When packing opens, it fills gaps in the cache and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames identifies the package for bag entry verification.
 
 ### Further index experiments
 

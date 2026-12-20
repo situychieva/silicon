@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import '../domain/bag_frame.dart';
 import 'frame_buffer.dart';
 
 const _side = 72;
@@ -89,8 +90,26 @@ class PackageImage {
     }
   }
 
-  factory PackageImage.camera(FrameBuffer frame) =>
-      PackageImage._(frame.width, frame.height, pixelReader(frame));
+  factory PackageImage.camera(FrameBuffer frame, {int rotation = 0}) {
+    final read = pixelReader(frame);
+    final sideways = rotation == 90 || rotation == 270;
+    return PackageImage._(
+      sideways ? frame.height : frame.width,
+      sideways ? frame.width : frame.height,
+      (x, y, rgb) {
+        switch (rotation) {
+          case 90:
+            read(y, frame.height - 1 - x, rgb);
+          case 180:
+            read(frame.width - 1 - x, frame.height - 1 - y, rgb);
+          case 270:
+            read(frame.width - 1 - y, x, rgb);
+          default:
+            read(x, y, rgb);
+        }
+      },
+    );
+  }
 
   factory PackageImage.photo(img.Image image) =>
       PackageImage._(image.width, image.height, (x, y, rgb) {
@@ -140,8 +159,11 @@ class PackageImage {
 
   /// Search for a prominent package, ranking distinct products across the
   /// entire catalog. Many overlapping crops can match the same product.
-  int? match(Map<int, PackageSignature> catalog) {
+  int? match(Map<int, PackageSignature> catalog) => locate(catalog)?.id;
+
+  ({int id, ImageRegion region})? locate(Map<int, PackageSignature> catalog) {
     if (catalog.isEmpty) return null;
+    final regions = <int, ImageRegion>{};
     final distances = {for (final id in catalog.keys) id: 1.0};
     final patch = Float32List(3 * _bins);
     for (final radius in const [11, 14, 18, 23, 28, 33]) {
@@ -150,7 +172,15 @@ class PackageImage {
         for (var x = radius; x < _width - radius; x += step) {
           if (!_describe(patch, x, y, radius)) continue;
           catalog.forEach((id, ref) {
-            distances[id] = math.min(distances[id]!, ref._distance(patch));
+            final d = ref._distance(patch);
+            if (d >= distances[id]!) return;
+            distances[id] = d;
+            regions[id] = (
+              left: (x - radius) / _width,
+              top: (y - radius) / _height,
+              right: (x + radius) / _width,
+              bottom: (y + radius) / _height,
+            );
           });
         }
       }
@@ -168,6 +198,8 @@ class PackageImage {
       }
     }
     // Require both a close match and a clear lead over lookalikes.
-    return best <= .32 && second - best >= .06 ? winner : null;
+    return best <= .32 && second - best >= .06 && winner != null
+        ? (id: winner, region: regions[winner]!)
+        : null;
   }
 }

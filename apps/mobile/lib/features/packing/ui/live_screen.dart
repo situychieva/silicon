@@ -33,7 +33,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   final _gate = ReceiptGate();
   Timer? _tick;
   PackingSession? _session;
-  bool _foreground = true, _dialog = false, _encoding = false;
+  bool _foreground = true, _dialog = false;
   bool? _packing;
   DateTime? _lastImage, _sample, _lastPackage;
 
@@ -114,67 +114,30 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       return;
     }
     final now = _lastImage = DateTime.now();
-    // Run the encoder at 2 Hz. The cheaper color fallback can run at 10 Hz.
-    if (s.canMatchPackage &&
-        (_lastPackage == null ||
-            now.difference(_lastPackage!).inMilliseconds >=
-                (s.usingMobileClip ? 495 : 98))) {
-      _lastPackage = now;
-      unawaited(_matchPackage(s, image, camera, now));
+    if (s.active) {
+      if (s.canDetect &&
+          (_lastPackage == null ||
+              now.difference(_lastPackage!).inMilliseconds >= 98)) {
+        _lastPackage = now;
+        unawaited(s.analyze(cameraBuffer(image), rotationFor(camera), now));
+      }
+      return;
     }
-    if (_sample != null &&
-        now.difference(_sample!).inMilliseconds < (s.active ? 495 : 245)) {
+    if (_sample != null && now.difference(_sample!).inMilliseconds < 245) {
       return;
     }
     _sample = now;
-    if (!s.active) {
-      if (s.reading) return;
-      final detected = _gate.detected;
-      final state = _gate.sample(
-        cameraBuffer(image),
-        rotation: rotationFor(camera),
-      );
-      if (state == PaperState.absent) s.removed();
-      if (state == PaperState.steady && s.canScan) {
-        unawaited(s.scan(_receiptPhoto));
-      } else if (s.canScan && detected != _gate.detected) {
-        setState(() {});
-      }
-      return;
-    }
-    if (!s.canAnalyze || _encoding) return;
-    final token = s.generation;
-    _encoding = true;
-    try {
-      final jpeg = await compute(encodeFrame, (
-        cameraBuffer(image),
-        rotationFor(camera),
-      ));
-      if (mounted && token == s.generation && _foreground) {
-        unawaited(s.frame(jpeg, now));
-      }
-    } catch (_) {
-      if (mounted && token == s.generation) {
-        s.pause('Could not process camera pictures. Tap Retry');
-      }
-    } finally {
-      _encoding = false;
-    }
-  }
-
-  Future<void> _matchPackage(
-    PackingSession session,
-    CameraImage image,
-    CameraController camera,
-    DateTime at,
-  ) async {
-    final token = session.generation;
-    try {
-      await session.cameraPackage(cameraBuffer(image), rotationFor(camera), at);
-    } catch (_) {
-      if (mounted && token == session.generation) {
-        session.pause('Could not process camera pictures. Tap Retry');
-      }
+    if (s.reading) return;
+    final detected = _gate.detected;
+    final state = _gate.sample(
+      cameraBuffer(image),
+      rotation: rotationFor(camera),
+    );
+    if (state == PaperState.absent) s.removed();
+    if (state == PaperState.steady && s.canScan) {
+      unawaited(s.scan(_receiptPhoto));
+    } else if (s.canScan && detected != _gate.detected) {
+      setState(() {});
     }
   }
 
@@ -278,10 +241,9 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         error ??
         switch (view) {
           _ when s?.problem != null => 'Paused',
+          ChecklistView() when s?.manualOnly == true => 'Manual review',
           ChecklistView() =>
-            s?.usingMobileClip == true
-                ? 'MobileCLIP · Auto-count'
-                : 'Auto-count',
+            s?.usingMobileClip == true ? 'MobileCLIP · Bag check' : 'Bag check',
           _ => 'On-device OCR',
         };
     final close = IconButton(
@@ -1012,7 +974,7 @@ class _Check extends StatelessWidget {
     final gap = d.kind == DiscrepancyKind.visibilityGap;
     final missing = d.kind == DiscrepancyKind.missing;
     final unknown = d.kind == DiscrepancyKind.unknown;
-    return ColoredBox(
+    return Material(
       color: red ? PackColors.wrong : PackColors.missing,
       child: ListView(
         key: ValueKey(d.id),
@@ -1024,7 +986,7 @@ class _Check extends StatelessWidget {
               DiscrepancyKind.extra => 'EXTRA ITEM',
               DiscrepancyKind.missing => 'MISSING ITEM',
               DiscrepancyKind.visibilityGap => 'CHECK THE BAG',
-              DiscrepancyKind.unknown => 'CHECK THE ITEM',
+              DiscrepancyKind.unknown => 'CHECK BAG',
             },
             style: TextStyle(
               color: red ? Colors.white : Colors.black,
@@ -1060,12 +1022,28 @@ class _Check extends StatelessWidget {
               gap
                   ? 'I checked the bag'
                   : red
-                  ? 'Removed from bag'
+                  ? 'Put back or removed'
                   : missing
                   ? 'Keep packing'
                   : 'Nothing added',
             ),
           ),
+          if (missing && session.lines.any((l) => l.packed > 0))
+            ExpansionTile(
+              title: const Text('Remove a packed item'),
+              children: [
+                for (final line in session.lines.where((l) => l.packed > 0))
+                  ListTile(
+                    title: Text(line.label),
+                    subtitle: Text('${line.packed} packed'),
+                    trailing: TextButton.icon(
+                      onPressed: () => session.removeOne(line.lineId),
+                      icon: const Icon(Icons.remove_circle_outline),
+                      label: const Text('Remove one'),
+                    ),
+                  ),
+              ],
+            ),
         ],
       ),
     );

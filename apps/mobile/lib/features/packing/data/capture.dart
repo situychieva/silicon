@@ -64,7 +64,9 @@ int rotationFor(CameraController camera) {
 
 Uint8List encodeFrame((FrameBuffer, int) input) {
   final (frame, rotation) = input;
-  final scale = math.min(1.0, 960 / math.max(frame.width, frame.height));
+  // Keep live label encoding inside the transfer's frame budget. Receipt
+  // scans still use the separate full-resolution capture above.
+  final scale = math.min(1.0, 640 / math.max(frame.width, frame.height));
   final width = (frame.width * scale).round(),
       height = (frame.height * scale).round();
   final read = pixelReader(frame);

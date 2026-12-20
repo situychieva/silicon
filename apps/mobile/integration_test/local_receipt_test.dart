@@ -95,6 +95,7 @@ void main() {
     expect(matchVisibleLabel(rows, [], [line]), (
       caption: 'Show full label · Double Cheeseburger',
       lineId: null,
+      exactLabel: null,
     ));
   });
 }
