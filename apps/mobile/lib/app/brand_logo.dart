@@ -40,9 +40,9 @@ class PackLogoMark extends StatelessWidget {
   }
 }
 
-/// The app icon as a rounded tile: the takeout bag printed with the mark on
-/// paper yellow (`assets/images/app_icon.png`, rendered by
-/// `tool/generate_brand_assets.sh`).
+/// The app icon as a rounded tile: the PackCheck takeout-bag mascot holding
+/// fries and a checked receipt on paper yellow (`assets/images/app_icon.png`,
+/// rendered by `tool/generate_brand_assets.sh`).
 class PackLogoBadge extends StatelessWidget {
   const PackLogoBadge({super.key, this.size = 76, this.showShadow = true});
 
@@ -170,9 +170,21 @@ class _PackLogoMarkPainter extends CustomPainter {
 
     const centre = Offset(20, 20);
     Offset at(Offset p) => origin + p * unit;
-    for (final (a, b) in _spokes) {
-      final from = Offset.lerp(centre, a, progress)!;
-      final to = Offset.lerp(centre, b, progress)!;
+    for (var i = 0; i < _spokes.length; i++) {
+      final (a, b) = _spokes[i];
+      // Subtle per-spoke stagger when animating in; identical at progress == 1.
+      final double local;
+      if (progress >= 1.0) {
+        local = 1.0;
+      } else {
+        final start = i * 0.12;
+        const span = 0.64;
+        final raw = ((progress - start) / span).clamp(0.0, 1.0);
+        local = Curves.easeOutCubic.transform(raw);
+      }
+      if (local <= 0) continue;
+      final from = Offset.lerp(centre, a, local)!;
+      final to = Offset.lerp(centre, b, local)!;
       canvas.drawLine(at(from), at(to), paint);
     }
   }

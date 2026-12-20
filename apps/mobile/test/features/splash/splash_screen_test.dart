@@ -97,7 +97,17 @@ void main() {
     tester.view.physicalSize = const Size(320, 568) * 2;
     addTearDown(tester.view.reset);
 
-    for (final progress in [0.0, 0.1, 0.3, 0.47, 0.57, 0.75, 1.0]) {
+    for (final progress in [
+      0.0,
+      0.06,
+      0.11,
+      0.30,
+      0.43,
+      0.49,
+      0.57,
+      0.75,
+      1.0,
+    ]) {
       await tester.pumpWidget(
         MaterialApp(
           theme: buildTheme(),
@@ -110,15 +120,15 @@ void main() {
       await tester.pump();
       expect(
         find.byKey(const Key('splash-launch-mark')),
-        progress < 0.12 ? findsOneWidget : findsNothing,
+        progress < 0.118 ? findsOneWidget : findsNothing,
       );
       expect(
         find.byKey(const Key('splash-fries')),
-        progress > 0.04 && progress < 0.52 ? findsOneWidget : findsNothing,
+        progress > 0.105 && progress < 0.51 ? findsOneWidget : findsNothing,
       );
       expect(
         find.byKey(const Key('splash-mascot')),
-        progress > 0.46 ? findsOneWidget : findsNothing,
+        progress > 0.47 ? findsOneWidget : findsNothing,
       );
       expect(tester.takeException(), isNull);
     }
