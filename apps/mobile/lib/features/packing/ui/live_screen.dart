@@ -80,6 +80,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   void _mode(bool? next) {
     if (_packing == next) return;
     _packing = next;
+    _gate.reset();
     _lastImage = null;
     _sample = null;
     _lastPackage = null;
@@ -132,10 +133,16 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _sample = now;
     if (!s.active) {
       if (s.reading) return;
-      final state = _gate.sample(cameraBuffer(image));
+      final detected = _gate.detected;
+      final state = _gate.sample(
+        cameraBuffer(image),
+        rotation: rotationFor(camera),
+      );
       if (state == PaperState.absent) s.removed();
       if (state == PaperState.steady && s.canScan) {
         unawaited(s.scan(_receiptPhoto));
+      } else if (s.canScan && detected != _gate.detected) {
+        setState(() {});
       }
       return;
     }
@@ -197,6 +204,39 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     if (mounted) setState(() => _dialog = false);
   }
 
+  void _showRemaining(PackingSession session) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final view = session.view;
+          // Verification, recovery checks and save errors take precedence
+          // over the sheet, including after returning from the background.
+          if (view is! ChecklistView ||
+              session.checks.isNotEmpty ||
+              session.storageError != null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted && ModalRoute.isCurrentOf(context) == true) {
+                Navigator.pop(context);
+              }
+            });
+            return const SizedBox.shrink();
+          }
+          return FractionallySizedBox(
+            heightFactor: .9,
+            child: RemainingItemsSheet(
+              view: view,
+              onPacked: session.markPacked,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _cancel(PackingSession s, String orderNumber) async {
     _dialog = true;
     _mode(null);
@@ -230,8 +270,10 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<Uint8List> _receiptPhoto() async =>
-      compute(encodeReceipt, (await _camera.still(), _gate.region));
+  Future<Uint8List> _receiptPhoto() async {
+    final guide = _gate.region;
+    return compute(encodeReceipt, (await _camera.still(), guide));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -315,19 +357,24 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         s.checks.isEmpty) {
       return _fullCameraScreen(s, view, close, status, actions, banner);
     }
-    final topBar = Row(
-      children: [
-        close,
-        Expanded(
-          child: Text(
-            status,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: Colors.white),
+    final topBar = LayoutBuilder(
+      builder: (context, box) => Row(
+        children: [
+          close,
+          Expanded(
+            child: Text(
+              status,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
-        ),
-        ...actions,
-      ],
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: box.maxWidth * .8),
+            child: Wrap(alignment: WrapAlignment.end, children: actions),
+          ),
+        ],
+      ),
     );
     return Scaffold(
       backgroundColor: PackColors.navy,
@@ -373,6 +420,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                       view: view,
                       scale: scale,
                       onPacked: s.markPacked,
+                      onShowAll: () => _showRemaining(s),
                       photos: {
                         for (final l in s.lines)
                           l.lineId: refs[l.productId] == null
@@ -437,8 +485,9 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   ) {
     final reading = s?.reading == true;
     final paused = s?.problem != null;
-    final failed = s?.scanError != null || paused;
     final canCapture = s != null && s.canScan;
+    final detected = canCapture && _gate.detected;
+    final failed = paused || (!detected && s?.scanError != null);
     final (title, hint) = paused
         ? ('Paused', '${s!.problem!}.')
         : reading
@@ -446,23 +495,19 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         : failed
         ? (
             "Couldn't use this receipt",
-            '${s!.scanError}.\nTake it away and try again, or tap Manual order.',
-          )
-        : s?.catalog.isEmpty == true
-        ? (
-            'No products yet',
-            'Add products in Restaurant & menu first, so receipt items can be '
-                'matched and recognized while packing.',
+            '${s!.scanError}.\nReposition it to scan again.',
           )
         : s?.waitForRemoval == true
         ? ('Next receipt', 'Take the previous receipt away')
+        : detected
+        ? ('Receipt detected', 'Hold steady for automatic capture.')
         : (
             'Scan receipt',
-            'Frame the item names and quantities. Hold steady for automatic capture.',
+            'Frame the item names and quantities. Packing opens automatically.',
           );
     final frameColor = failed
         ? PackColors.wrong
-        : reading
+        : reading || detected
         ? PackColors.scanFrame
         : Colors.white;
     return Scaffold(
@@ -668,6 +713,38 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
           final portrait = isPortrait(screen);
           final scale = packScaleFor(screen);
           final reminder = s.reminder;
+          final checklist = ChecklistOverlay(
+            view: view,
+            scale: scale,
+            // If three rows fit without a "more" button, keep all three.
+            maxLines:
+                !portrait &&
+                    view.receiptWarning != null &&
+                    view.remaining.length > 3
+                ? 2
+                : 3,
+            onPacked: s.markPacked,
+            onShowAll: () => _showRemaining(s),
+          );
+          // In landscape, stacking alerts above the receipt warning and
+          // checklist can cover the camera controls.
+          final notices = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              if (banner != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: _Banner(banner),
+                ),
+              if (reminder != null)
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: _Reminder(reminder),
+                ),
+            ],
+          );
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -698,36 +775,26 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
               ),
               Positioned(
                 left: pad.left + 12,
-                right: portrait ? pad.right + 12 : null,
+                right: pad.right + 12,
                 bottom: pad.bottom + 12,
-                width: portrait
-                    ? null
-                    : math.min(380 * scale, screen.width * .45),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (banner != null) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: _Banner(banner),
+                child: portrait
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        spacing: 8,
+                        children: [notices, checklist],
+                      )
+                    : Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        spacing: 12,
+                        children: [
+                          SizedBox(
+                            width: math.min(380 * scale, screen.width * .45),
+                            child: checklist,
+                          ),
+                          Expanded(child: notices),
+                        ],
                       ),
-                      const SizedBox(height: 8),
-                    ],
-                    if (reminder != null) ...[
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(12),
-                        child: _Reminder(reminder),
-                      ),
-                      const SizedBox(height: 8),
-                    ],
-                    ChecklistOverlay(
-                      view: view,
-                      scale: scale,
-                      onPacked: s.markPacked,
-                    ),
-                  ],
-                ),
               ),
             ],
           );

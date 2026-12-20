@@ -60,6 +60,7 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  camera_platform_interface: ^2.15.1
   image_picker_platform_interface: ^2.11.2
   sqflite_common_ffi: ^2.4.8
 

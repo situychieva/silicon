@@ -92,6 +92,7 @@ class PackingSession extends ChangeNotifier {
     }
     return ChecklistView(
       orderNumber: e.orderNumber,
+      receiptWarning: e.receiptWarning,
       lines: [
         for (final l in e.lines)
           ChecklistLine(
@@ -205,7 +206,7 @@ class PackingSession extends ChangeNotifier {
   }
 
   void removed() {
-    if (!waitForRemoval || _success != null) return;
+    if (_success != null || (!waitForRemoval && scanError == null)) return;
     waitForRemoval = false;
     scanError = null;
     notifyListeners();
@@ -267,8 +268,9 @@ class PackingSession extends ChangeNotifier {
   Future<void> _start(ReceiptCheck check) async {
     reading = false;
     if (check is OrderRejected) {
+      // Only a finished or cancelled order requires removal. A failed
+      // read can be retried as soon as the receipt settles again.
       scanError = check.detail;
-      waitForRemoval = true;
       notifyListeners();
       return;
     }
@@ -282,6 +284,7 @@ class PackingSession extends ChangeNotifier {
       snapshot: EngineSnapshot(
         orderNumber: order.orderNumber,
         lines: order.lines,
+        receiptWarning: order.receiptWarning,
       ),
       catalog: catalog,
       startedAt: DateTime.now(),

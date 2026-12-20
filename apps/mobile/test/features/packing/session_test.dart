@@ -330,6 +330,29 @@ void main() {
     },
   );
   test(
+    'an incomplete scan starts immediately and retains its warning on resume',
+    () async {
+      mockOcr((_) async => boxes(['2 x French fries', 'Items: 3']));
+      await session.scan(() async => jpeg);
+      String? warning() => (session.view as ChecklistView).receiptWarning;
+      expect(warning(), '2 of 3 items read · Check receipt');
+      expect(session.checks, isEmpty);
+      session.markPacked(1);
+      await session.saved;
+      session.dispose();
+      await start();
+      expect(warning(), '2 of 3 items read · Check receipt');
+      expect(session.lines.single.packed, 1);
+      session.markPacked(1);
+      await session.saved;
+      expect(session.view, isA<VerifiedView>());
+      session.dispose();
+      await start();
+      await session.manual('manual', {1: 1});
+      expect(warning(), isNull);
+    },
+  );
+  test(
     'off-catalog sizes remain distinct across manual confirmation and recovery',
     () async {
       var rows = [
@@ -372,24 +395,31 @@ void main() {
   );
 
   test(
-    'unreadable receipt requires removal and a failed read allows manual entry',
+    'an unreadable photo allows a retry without removing the receipt',
     () async {
       mockOcr((_) async => boxes(['#1042', 'Cheeseburger x?']));
       await session.scan(() async => jpeg);
       expect(session.active, isFalse);
-      expect(session.waitForRemoval, isTrue);
-      session.removed();
-      mockOcr((_) async => throw PlatformException(code: 'image'));
-      await session.scan(() async => jpeg);
-      expect(
-        session.problem,
-        'Text recognition failed on this photo. Tap Retry',
-      );
+      expect(session.scanError, contains('No readable items'));
+      expect(session.canScan, isTrue);
       expect(await store.used(), isEmpty);
-      await session.manual('1042', {2: 1});
-      expect(session.lines.single.productId, 2);
+
+      mockOcr((_) async => boxes(['2 x Cheeseburger']));
+      await session.scan(() async => jpeg);
+      expect(session.scanError, isNull);
+      expect((session.view as ChecklistView).progress.expected, 2);
+      expect(await store.used(), {'S1'});
     },
   );
+
+  test('a failed read allows manual entry', () async {
+    mockOcr((_) async => throw PlatformException(code: 'image'));
+    await session.scan(() async => jpeg);
+    expect(session.problem, 'Text recognition failed on this photo. Tap Retry');
+    expect(await store.used(), isEmpty);
+    await session.manual('1042', {2: 1});
+    expect(session.lines.single.productId, 2);
+  });
 
   test('abandoned receipt cannot start after a manual order', () async {
     final capture = Completer<Uint8List>();
@@ -426,6 +456,12 @@ void main() {
     expect(session.active, isFalse);
     expect(session.view, isA<ScanView>());
     expect((session.view as ScanView).afterOrder, isTrue);
+    await session.scan(
+      () => fail('Must wait for the previous receipt to leave'),
+    );
+    expect(session.canScan, isFalse);
+    session.removed();
+    expect(session.canScan, isTrue);
     expect(await store.orders(active: true), isEmpty);
     expect(await store.orders(active: false), isEmpty);
     expect(await store.used(), isEmpty);

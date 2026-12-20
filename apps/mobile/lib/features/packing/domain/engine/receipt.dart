@@ -41,6 +41,8 @@ class ReceiptRead {
   const ReceiptRead({
     this.orderNumber,
     required this.lines,
+    this.printedUnits,
+    this.skippedItems = false,
     this.wholeReceiptVisible = true,
     this.problem,
   });
@@ -48,6 +50,10 @@ class ReceiptRead {
   /// Supplied for manual orders. A scan gets a local number on acceptance.
   final String? orderNumber;
   final List<ReceiptLine> lines;
+
+  /// A legible item total, independent of how many rows were recognized.
+  final int? printedUnits;
+  final bool skippedItems;
 
   /// False if the receipt is cut off, so lines may be missing.
   final bool wholeReceiptVisible;
@@ -72,9 +78,14 @@ sealed class ReceiptCheck {
 }
 
 final class OrderAccepted extends ReceiptCheck {
-  const OrderAccepted({required this.orderNumber, required this.lines});
+  const OrderAccepted({
+    required this.orderNumber,
+    required this.lines,
+    this.receiptWarning,
+  });
 
   final String orderNumber;
+  final String? receiptWarning;
 
   /// Grouped lines in first-appearance order, all at zero packed.
   final List<OrderLine> lines;
@@ -162,9 +173,24 @@ ReceiptCheck validateReceipt(
       'Order $number was already used on this phone. Enter a different number',
     );
   }
+  // Compare units after validation, so skipped variants and repeated
+  // products are accounted for without changing what can be packed.
+  final units = items.fold(0, (sum, item) => sum + item.quantity);
+  final printed = read.printedUnits;
+  String? warning;
+  if (printed != null && printed > units) {
+    warning = '$units of $printed items read · Check receipt';
+  } else if (printed != null && printed < units) {
+    warning = 'Item count differs · Check receipt';
+  } else if (firstProblem != null ||
+      read.skippedItems ||
+      !read.wholeReceiptVisible) {
+    warning = 'Some items unclear · Check receipt';
+  }
   return OrderAccepted(
     orderNumber: number.isEmpty ? _scanNumber(usedNumbers) : number,
     lines: _group(items),
+    receiptWarning: warning,
   );
 }
 

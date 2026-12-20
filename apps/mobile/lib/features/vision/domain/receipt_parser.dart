@@ -25,7 +25,7 @@ final _dishHeading = RegExp(
   unicode: true,
 );
 final _dishCount = RegExp(
-  r'^количество блюд\s*:?\s*\d+$',
+  r'^количество блюд\s*:?\s*(\d+)$',
   caseSensitive: false,
   unicode: true,
 );
@@ -47,17 +47,21 @@ ReceiptRead parseReceiptRows(
   final body = <String?>[];
   var quantityColumn = false;
   int? printedCount;
+  int? dishCount;
+  var skippedItems = false;
   for (final row in rows) {
+    final text = row.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (row.problem != null) {
       // Keep the gap so a quantity cannot jump to a different item.
+      if (_looksLikeItem(text, quantityColumn)) skippedItems = true;
       body.add(null);
       continue;
     }
-    final text = row.text.trim().replaceAll(RegExp(r'\s+'), ' ');
     final isQuantityHeading = _heading.hasMatch(text);
     if (isQuantityHeading || _dishHeading.hasMatch(text)) {
       // Ignore customer and dispatch details above the table.
       body.clear();
+      skippedItems = false;
       quantityColumn = isQuantityHeading;
       continue;
     }
@@ -66,31 +70,48 @@ ReceiptRead parseReceiptRows(
       printedCount = int.tryParse((count[1] ?? count[2])!);
       break;
     }
-    if (_dishCount.hasMatch(text) || _footer.hasMatch(text)) break;
+    final dishes = _dishCount.firstMatch(text);
+    if (dishes != null) {
+      // An invoice total is for comparison only. It must not turn bare
+      // numbers (e.g. prices) into quantities in the two-row format.
+      dishCount = int.tryParse(dishes[1]!);
+      break;
+    }
+    if (_footer.hasMatch(text)) break;
     body.add(text);
   }
 
   final products = {for (final p in catalog) p: productLabelKey(p.label)};
   final lines = <ReceiptLine>[];
   String? pendingName;
+  // Only treat an unidentified gap as a skipped item if there are products
+  // on both sides. Blurry headers and footers are common.
+  int? firstGap;
   for (final text in body) {
     // Only the immediately preceding row can supply an invoice item name.
     final name = pendingName;
     pendingName = null;
-    if (text == null || _separator.hasMatch(text)) continue;
+    if (text == null) {
+      if (lines.isNotEmpty) firstGap ??= lines.length;
+      continue;
+    }
+    if (_separator.hasMatch(text)) continue;
     final quantity = dishQuantity.firstMatch(text);
     if (quantity != null) {
       final value = int.tryParse(quantity[1]!);
       if (name != null && value != null && value > 0) {
         lines.add(_match(name, value, products));
+      } else {
+        skippedItems = true;
       }
       continue;
     }
     final item = _item(text, quantityColumn, printedCount);
     if (item != null) {
       lines.add(_match(item.name, item.quantity, products));
-    } else if (_validName(text)) {
-      pendingName = text;
+    } else {
+      if (_looksLikeItem(text, quantityColumn)) skippedItems = true;
+      if (_validName(text)) pendingName = text;
     }
   }
   if (lines.isEmpty) {
@@ -102,8 +123,26 @@ ReceiptRead parseReceiptRows(
           : 'No readable items found. Frame the item names and quantities',
     );
   }
-  return ReceiptRead(lines: lines);
+  return ReceiptRead(
+    lines: lines,
+    printedUnits: printedCount ?? dishCount,
+    skippedItems: skippedItems || (firstGap != null && firstGap < lines.length),
+  );
 }
+
+// An unreadable product or quantity can be evidence of a gap even without
+// a printed total. Do not count arbitrary headings or footers as products.
+final _quantityMarker = RegExp(
+  r'^(?:\d+|\?)\s*[xX×хХ](?:\s|$)|\s[xX×хХ]\s*(?:\d+|\?)$',
+);
+
+bool _looksLikeItem(String text, bool quantityColumn) =>
+    _quantityMarker.hasMatch(text) ||
+    dishQuantity.hasMatch(text) ||
+    (quantityColumn &&
+        _bare.hasMatch(text) &&
+        !_count.hasMatch(text) &&
+        !_footer.hasMatch(text));
 
 final _prefix = RegExp(r'^(\d+)\s*[xX×хХ]\s+(.+)$');
 final _suffix = RegExp(r'^(.+?)\s+[xX×хХ]\s*(\d+)$');
