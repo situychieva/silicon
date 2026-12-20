@@ -139,6 +139,24 @@ void main() {
   );
 
   test(
+    'partial package text identifies a receipt item across frames',
+    () async {
+      var rows = ['#141', '1 x COCA COLA 0.5 PET', 'Items: 1'];
+      mockOcr((_) async => boxes(rows));
+      await session.scan(() async => jpeg);
+      String caption() => (session.view as ChecklistView).caption;
+
+      rows = ['Coca-Cola'];
+      await frame();
+      expect(caption(), 'Start packing');
+      rows = ['COLA'];
+      await frame();
+      expect(caption(), 'Label matches COCA COLA 0.5 PET');
+      expect(session.lines.single.packed, 0);
+    },
+  );
+
+  test(
     'visual suggestions are independent of OCR and never credit a unit',
     () async {
       session.dispose();

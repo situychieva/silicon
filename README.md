@@ -161,7 +161,7 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 
 1. During packing the phone samples small color and edge maps up to ten times per second. It compares several regions and scales with the whole photo catalog. Two recent matches with a clear lead can show a tappable suggestion, even for a hidden row. See the [video regression](apps/mobile/README.md#replay-the-six-package-regression).
 2. The phone also reads up to two JPEGs per second from the camera. Replay uses selected photos in order. Only one label read runs at a time.
-3. The phone looks for a whole row of text matching one known product and variant in two consecutive frames. It can show a label match, a warning for a catalog product outside the order, or a reminder that a line is already complete.
+3. The phone looks for the same product in two consecutive frames. A partial name like “fries” can identify “French fries” if only one product fits. Extra text around the name is fine. The phone can show a label match, a warning for a catalog product outside the order, or a reminder that a line is already complete.
 4. Packaging and text can be visible on the counter. Only packer confirmation changes counts. A failed scan or disappearing label never counts as a drop.
 
 ### Off-catalog items (P0)

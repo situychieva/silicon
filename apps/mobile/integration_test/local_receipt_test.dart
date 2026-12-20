@@ -77,9 +77,9 @@ void main() {
       );
     }
 
-    printLine('Cheeseburger 25000');
+    printLine('Double Cheeseburger 25000');
     final drafts = await readLocalMenu([img.encodeJpg(paper)]);
-    expect(drafts.single.name, 'Cheeseburger');
+    expect(drafts.single.name, 'Double Cheeseburger');
     expect(drafts.single.price, 25000);
     expect(drafts.single.needsReview, isTrue);
     img.fill(paper, color: img.ColorRgb8(255, 255, 255));
@@ -91,6 +91,9 @@ void main() {
       name: drafts.single.name,
       expected: 1,
     );
-    expect(matchVisibleLabel(rows, [], [line]), 'Label matches Cheeseburger');
+    expect(
+      matchVisibleLabel(rows, [], [line]),
+      'Label matches Double Cheeseburger',
+    );
   });
 }

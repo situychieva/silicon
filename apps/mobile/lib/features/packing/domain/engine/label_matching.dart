@@ -84,23 +84,67 @@ final productSize = RegExp(
   );
 }
 
-/// Match a whole row to a single known label, including size and flavor.
+final _letter = RegExp(r'\p{L}', unicode: true);
+
+bool _partialLabel(
+  ({String words, String? size}) row,
+  ({String words, String? size}) product,
+) {
+  if (row.size != null && product.size != null && row.size != product.size) {
+    return false;
+  }
+  // A package can show just "fries" or add text around "French fries".
+  // Require whole words and ignore quantities and single-letter size codes.
+  final (part, whole) = row.words.length <= product.words.length
+      ? (row.words, product.words)
+      : (product.words, row.words);
+  return part.length >= 3 &&
+      ' $whole '.contains(' $part ') &&
+      _letter.hasMatch(part);
+}
+
+/// Prefer an exact match per row. All matching rows must point to one label.
 /// This is display-only evidence, since other objects can be in view.
 String? matchVisibleLabel(
   List<String> rows,
   Iterable<CatalogProduct> catalog,
   List<OrderLine> lines,
 ) {
+  if (rows.isEmpty) return null;
   final seen = rows.map(productLabelKey).toSet();
-  final matches = [
-    for (final p in catalog)
-      if (seen.contains(productLabelKey(p.label))) p.label,
-    for (final line in lines)
-      if (line.isOffCatalog && seen.contains(productLabelKey(line.label)))
-        line.label,
+  // A size printed on its own line can narrow a match, never identify it.
+  final sizes = [
+    for (final row in seen)
+      if (row.words.isEmpty) ?row.size,
   ];
-  if (matches.length != 1) return null;
-  final label = matches.single;
+  if (sizes.length > 1) return null;
+  final separateSize = sizes.firstOrNull;
+
+  final labels = [
+    for (final p in catalog) p.label,
+    for (final line in lines)
+      if (line.isOffCatalog) line.label,
+  ];
+  final candidates = [
+    for (final label in labels) (label: label, key: productLabelKey(label)),
+  ];
+  String? label;
+  for (final (:words, :size) in seen) {
+    if (words.isEmpty) continue;
+    if (separateSize != null && size != null && separateSize != size) {
+      return null;
+    }
+    final row = (words: words, size: size ?? separateSize);
+    var matches = candidates.where((c) => c.key == row).toList();
+    if (matches.isEmpty) {
+      matches = candidates.where((c) => _partialLabel(row, c.key)).toList();
+    }
+    if (matches.isEmpty) continue;
+    final match = matches.singleOrNull;
+    if (match == null || (label != null && label != match.label)) return null;
+    label = match.label;
+  }
+  if (label == null) return null;
   final line = lines.where((l) => l.label == label).firstOrNull;
   if (line == null) return 'Not ordered · $label';
   if (line.complete) return 'Already packed · $label';
