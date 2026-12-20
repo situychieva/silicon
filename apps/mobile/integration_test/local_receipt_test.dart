@@ -11,20 +11,20 @@ import 'package:packcheck/features/vision/data/local_receipt_reader.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('Native receipt OCR starts a complete order', (tester) async {
+  testWidgets('Native OCR starts an order from readable items', (tester) async {
     final paper = img.Image(width: 1300, height: 850);
     img.fill(paper, color: img.ColorRgb8(255, 255, 255));
     const rows = [
-      '#1042',
       'Cheeseburger',
       'French fries',
+      '???',
       'Chicken nuggets',
       'Apple pie',
       'Coca-Cola 500 ml',
-      'Items: 5',
+      'Items: 6',
     ];
     for (final (index, text) in rows.indexed) {
-      if (index > 0 && index < rows.length - 1) {
+      if (index < rows.length - 1) {
         img.drawString(
           paper,
           '1',
@@ -55,7 +55,7 @@ void main() {
     );
     if (order is OrderRejected) fail(order.detail);
     order as OrderAccepted;
-    expect(order.orderNumber, '1042');
+    expect(order.orderNumber, isNotEmpty);
     expect(order.totalUnits, 5);
     expect(order.lines.first.name, 'Cheeseburger');
     expect(order.lines.last.productId, cola.id);

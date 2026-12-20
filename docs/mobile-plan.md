@@ -38,8 +38,8 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 
 1. Open the local session. If there is an active order, restore its number, line IDs, quantities, counts and unresolved checks from SQLite. Skip the receipt scan on resume.
 2. Otherwise show "Scan receipt". When a receipt settles in the preview, capture one full-resolution JPEG and run [local receipt OCR](../apps/mobile/README.md#on-device-receipts) without uploading the still. Pause further scans until it finishes. Discard replies from abandoned scans.
-3. Validate the [whole receipt](../README.md#7-order-source) locally. Ask for a rescan on unreadable or ambiguous text. Manual entry for a complete catalog order uses the same validation and duplicate checks.
-4. Save the active order and reserve its printed number in the same transaction. Reject reuse within this session, even after verification. Show the order number and total units on the checklist. Begin checking package labels.
+3. Read the [item list](../README.md#7-order-source) locally. Skip unclear rows and ambiguous matches. Ask for a rescan or manual entry if no usable items remain.
+4. Assign each scan a local number. Manual orders require an unused number and valid catalog items. Save the active order and reserve its number in the same transaction. Show the number and total readable units on the checklist. Begin checking package labels.
 5. On verification, stop label checks, clear the active order and retain its used number. Show success and wait for the old receipt to leave view before scanning again.
 
 ### Live labels and recovery
@@ -99,10 +99,10 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 - [ ] With the phone offline, read a receipt, import a menu and check package labels in live mode and replay. No photos or text leave the phone.
 - [ ] Placing receipt #1042 opens the five-item checklist hands-free.
-- [ ] Incomplete and ambiguous reads start no order. Repositioning and manual fallback both work.
+- [ ] An item list alone starts an order. Unclear lines are skipped. If no items are usable, repositioning and manual fallback both work.
 - [ ] On #1044 a visible Fanta label can show a hint. Covering the label or taking it out of view leaves the count unchanged.
 - [ ] Two off-catalog sizes remain distinct after restart. Confirming one updates only its row. “Nothing added” leaves counts unchanged.
-- [ ] Repeat scans, retries and app restarts never duplicate orders or ticks.
+- [ ] Concurrent scans, retries and app restarts never duplicate orders or ticks. Removing and presenting the receipt again after verification creates a new order.
 - [ ] One tap confirms one unit. Progress includes hidden rows. A missing item or unresolved check blocks verification.
 - [ ] A unique catalog label absent from the order can show a warning without changing the count.
 - [ ] After verification, leaving the old receipt in view starts nothing. A new receipt starts the next order in the same session.

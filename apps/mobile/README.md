@@ -16,7 +16,7 @@ flutter run --profile -d <iphone>
 2. To import a menu, choose screenshots or photograph pages. Tap **Read on device**. Use one product per row, for example `Coca-Cola 0.5 L 12 000 UZS`. Review each draft, remove headings and correct names, sizes or prices before saving. A failed page leaves the batch available for retry.
 3. Open **Start packing** in landscape or portrait. The camera follows the screen as it turns. Center a light [printed receipt](#on-device-receipts) in the guide. Use **Capture** if automatic capture misses. Remove and reposition a rejected receipt or choose **Manual order**.
 4. During packing, show one label or lid at a time, facing the camera for about half a second. The phone checks colors and edges against the full catalog up to ten times per second. Two recent matches can show a **Looks like** suggestion. Separately, two consecutive matching text reads can show a label hint. Similar wrappers can be confused, and items on the counter may be visible.
-5. **Check the product and tap once per packed unit** in split view or full camera. Tap its row or the suggestion with the check icon, even if the row is hidden under **+N more**. The checklist updates on screen, with haptic feedback for confirmations and alerts. Use **Finish** to review missing items. These controls work even if the camera fails. Verified orders appear in **Order history**. **Cancel** drops the order without saving it and frees its number, so the same receipt can be scanned again once it has been taken away. Otherwise use a fresh receipt number for each rehearsal.
+5. **Check the product and tap once per packed unit** in split view or full camera. Tap its row or the suggestion with the check icon, even if the row is hidden under **+N more**. The checklist updates on screen, with haptic feedback for confirmations and alerts. Use **Finish** to review missing items. These controls work even if the camera fails. Verified orders appear in **Order history**. **Cancel** drops the order without saving it and frees its number. Remove the receipt before scanning again.
 6. **Replay packing photos** runs the same local text and packaging checks on selected photos in order. Enter a manual order, then choose photos. Confirmations stay in memory and leave real orders untouched.
 
 Run `flutter test integration_test -d <simulator>` to exercise native OCR, catalog editing, packing confirmations and history. Rehearse camera capture with real packaging on a physical phone.
@@ -41,23 +41,23 @@ Each run excludes all its reference frames and their immediate neighbors. The ca
 
 ### On-device receipts
 
-Keep the whole receipt inside the guide. The app crops landscape photos around the guide with a margin before scaling to at most 3072 pixels on the longest side. It runs [Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images) on iOS or [bundled ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) on Android (Latin script). The model needs no setup, key or network. Dart matches the text against the local catalog.
+Keep the item names and quantities inside the guide. The app crops landscape photos around the guide with a margin before scaling to at most 3072 pixels on the longest side. It runs [Apple Vision](https://developer.apple.com/documentation/vision/recognizing-text-in-images) on iOS or [bundled ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android) on Android (Latin script). The model needs no setup, key or network. Dart matches the text against the local catalog.
 
-For a rehearsal, print a simple ticket like this with a fresh number. Keep the number, every item and the footer in frame.
+The item list alone is enough. The phone assigns each scan a local order number such as `S1` and ignores printed order numbers. For a rehearsal, print these lines.
 
 ```text
-Order #1042
 1 x Cheeseburger
 1 x French fries
 1 x Chicken nuggets
 1 x Apple pie
 1 x Coca-Cola 500 ml
-Items: 5
 ```
 
-Use one item per line with a printed quantity (e.g. `2 x Apple pie` or `Apple pie x2`). A bare quantity column needs an `Item Qty` heading or a printed unit count. End with the unit count, a total amount, `Thank you` or `End`. Prefer a unit count so the scanner can catch missing rows. It checks names and variants against the catalog, including equivalent sizes like 500 ml and 0.5 L. Clear new products stay on the order. Ambiguous variants, uncertain rows and unsupported formats need a rescan or manual order.
+Use one item per line with a printed quantity (e.g. `2 x Apple pie` or `Apple pie x2`). A bare quantity column needs an `Item Qty` heading or a printed unit count such as `Items: 5` to distinguish quantities from prices. The scanner matches equivalent sizes like 500 ml and 0.5 L and keeps clear products missing from the catalog.
 
-On iOS, the scanner also reads Russian delivery invoices with a `Наименование К-во Цена Сумма` table. It uses the number beside `Заказ`, ignores the external delivery reference and pairs each product with the following `шт` or `порц` quantity row. Free items count toward the required `Количество блюд` total.
+On iOS, the scanner also reads Russian delivery invoices. It pairs each name with the `шт` or `порц` quantity directly below it. The table heading, prices and `Количество блюд` total are optional.
+
+The scanner skips blurry or clipped rows, unclear quantities and ambiguous matches. The checklist counts only the items it could read, so check it against the receipt. If an item is missing, cancel and rescan or enter the order manually. If no items are readable, the app stays on the scan screen.
 
 ## First run on a physical iPhone
 

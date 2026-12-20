@@ -16,7 +16,7 @@ ReceiptCheck check(
 );
 
 void main() {
-  test('reads a two-line delivery invoice using the local order number', () {
+  test('reads a delivery invoice and ignores customer and payment details', () {
     // Apple Vision rows with customer details removed. One free item has
     // no recognized prices, and the quantity heading mixes alphabets.
     const dishes = [
@@ -52,29 +52,50 @@ void main() {
       'Ne Delever: 123456',
       'СПАСИБО! ЖДЕМ ВАС СНОВА!',
     ]) as OrderAccepted;
-    expect(order.orderNumber, '141');
     expect(order.totalUnits, 13);
     expect(order.lines.map((l) => l.name), dishes.map((d) => d.$1));
   });
 
-  test('requires paired names and quantities and a matching dish count', () {
-    const start = ['Заказ № 12', 'Наименование К-во Цена Сумма'];
-    const pair = ['French fries', '2 порц × 4 000 8 000'];
-    const count = 'Количество блюд: 2';
-    final order = check([...start, ...pair, count]) as OrderAccepted;
-    expect(order.lines.single.productId, fries);
-    expect(order.lines.single.expected, 2);
+  test('skips broken invoice pairs and resumes at the next name', () {
+    final order = check([
+      'Заказ № 12',
+      'Наименование К-во Цена Сумма',
+      'French fries',
+      '2 порц × 4 000 8 000',
+      'Burger',
+      '0 шт х 0 0',
+      '???',
+      '3 шт х',
+      'Cheeseburger',
+      '2 ? х 4 000 8 000',
+      '1 шт х',
+      'Chicken nuggets',
+      'Apple pie',
+      '1 шт х',
+      'No quantity',
+      'Количество блюд: 9',
+    ]) as OrderAccepted;
+    expect(order.lines.map((line) => (line.productId, line.expected)), [
+      (fries, 2),
+      (pie, 1),
+    ]);
+  });
 
+  test('an invoice needs only adjacent item and quantity rows', () {
+    const pair = ['French fries', '2 порц × 4 000 8 000'];
     for (final rows in [
-      [...start, ...pair, 'Итого к оплате: 8 000'],
-      [...start, ...pair, 'Количество блюд: 1'],
-      [...start, ...pair, 'Burger', count],
-      [...start, ...pair, 'Burger', '0 шт х 0 0', count],
-      [...start, 'Burger', '2 ? х 4 000 8 000', count],
-      [...start, '1шт х', '2 шт х', count],
-      [...start, ...pair, count, ...pair],
-      [...start, ...pair, count, '1 x Burger'],
-      [...start, ...pair, count, 'Заказ № 13'],
+      pair,
+      ['Заказ № 12', 'Наименование К-во Цена Сумма', ...pair],
+      [...pair, 'Количество блюд: 5', 'Payment', '1 шт х'],
+    ]) {
+      final order = check(rows) as OrderAccepted;
+      expect(order.lines.single.productId, fries);
+      expect(order.lines.single.expected, 2);
+    }
+    for (final rows in [
+      ['Burger', '0 шт х 0 0'],
+      ['Burger', '2 ? х 4 000 8 000'],
+      ['1шт х', '2 шт х'],
     ]) {
       expect(check(rows), isA<OrderRejected>(), reason: rows.toString());
     }
@@ -96,7 +117,6 @@ void main() {
         'Items: 7',
         'Total 34.50',
       ]) as OrderAccepted;
-      expect(order.orderNumber, '001044');
       expect(order.lines.map((l) => (l.productId, l.expected)), [
         (cheeseburger, 2),
         (fries, 2),
@@ -121,34 +141,75 @@ void main() {
     ]);
   });
 
-  test('rejects incomplete orders and uncertain rows', () {
+  test('skips malformed rows, preserving valid items on either side', () {
+    final order = check([
+      '#1',
+      'Item Qty',
+      'Cheeseburger 1',
+      'French fries',
+      'Apple pie 0',
+      'French fries x?',
+      'French fries 12.00',
+      'French fries 1 2',
+      '1 x French fries x2',
+      'Table 2',
+      'Subtotal 12',
+      '2 x',
+      'Fanta Orange 2',
+      'Cheeseburger 1',
+      'Items: 6',
+      'Total 15.00',
+      'Store hours',
+    ]) as OrderAccepted;
+    expect(order.lines.map((line) => (line.name, line.expected)), [
+      ('Cheeseburger', 2),
+      ('Fanta Orange', 2),
+    ]);
+    expect(order.totalUnits, 4);
+  });
+
+  test('accepts the item list alone and ignores printed order numbers', () {
     for (final rows in [
+      ['1 x French fries'],
+      ['French fries x1', 'Items: 2'],
+      ['Item Qty', 'French fries 1'],
       ['French fries 1', 'Items: 1'],
-      ['#1', 'French fries 1'],
-      ['#1', 'French fries 1', 'Items: 2'],
-      ['#1', '1 x French fries', 'Total 10', 'Apple pie 1'],
-      ['#1', 'French fries 12', 'Total 12'],
-      ['#1', 'French fries 25000', 'Total 25000'],
-      ['#1', '1 x French fries', 'Items: 1', 'Items: 2'],
       ['#1', '#2', 'French fries 1', 'Items: 1'],
-      for (final bad in [
-        'French fries',
-        'Apple pie 0',
-        'French fries x?',
-        'French fries 12.00',
-        'French fries 1 2',
-        '1 x French fries x2',
-        'Table 2',
-        'Subtotal 12',
-        '2 x',
-      ])
-        ['#1', 'Item Qty', 'Cheeseburger 1', bad, 'Total 15.00'],
+      ['Order 1042', 'French fries 1', 'Items: 1'],
+      ['Заказ № 141', 'French fries 1', 'Items: 1'],
+      ['Buyurtma № 17', 'French fries 1', 'Items: 1'],
+      ['Apple pie 25000', 'French fries 1', 'Items: 2'],
+      ['1 x French fries', '3 шт х'],
+      ['#1', '1 x French fries', 'Total 10', 'Apple pie 1'],
     ]) {
-      expect(check(rows), isA<OrderRejected>(), reason: rows.toString());
+      final order =
+          check(rows, used: {'1', '2', '1042', '141'}) as OrderAccepted;
+      expect(order.lines.map((l) => l.productId), [
+        fries,
+      ], reason: rows.toString());
+      expect(order.totalUnits, 1);
     }
   });
 
-  test('rejects unclear variants and duplicate catalog labels', () {
+  test('prices and malformed rows alone cannot start an order', () {
+    for (final rows in [
+      ['#1', 'French fries 12', 'Total 12'],
+      ['#1', 'French fries 25000', 'Total 25000'],
+      ['#1', 'Item Qty', 'Apple pie 0', 'French fries x?', 'Total 15.00'],
+      ['Order #7', 'Cheeseburger', 'End'],
+      ['Order #7', 'End'],
+    ]) {
+      final result = check(rows) as OrderRejected;
+      expect(
+        result.reason,
+        ReceiptRejection.unreadable,
+        reason: rows.toString(),
+      );
+      expect(result.detail, contains('No readable items'));
+    }
+  });
+
+  test('skips ambiguous matches and rejects a ticket with no clear items', () {
     const products = {
       ...demoCatalog,
       8: CatalogProduct(id: 8, name: 'Coca-Cola', variant: '1 L'),
@@ -161,41 +222,12 @@ void main() {
     }
     final order = check([
       '#1',
+      '1 x Cola',
       '1 x Coca-Cola 1 L',
-      'Items: 1',
+      '1 x French fries',
+      'Items: 3',
     ], catalog: products);
     expect((order as OrderAccepted).lines.single.productId, 8);
-  });
-
-  test('uses the same reserved order numbers as manual entry', () {
-    final order = check(['#1042', '1 Cheeseburger', '1 item'], used: {'1042'});
-    expect((order as OrderRejected).reason, ReceiptRejection.duplicate);
-  });
-
-  test('explains why an incomplete receipt was rejected', () {
-    String reason(List<String> rows) => (check(rows) as OrderRejected).detail;
-
-    expect(
-      reason(['Burger House', '1 x Cheeseburger', 'End']),
-      contains('No order number'),
-    );
-    expect(
-      reason(['Order #7', '1 x Cheeseburger']),
-      contains('end of the receipt is missing'),
-    );
-    expect(
-      reason(['Order #7', 'Cheeseburger', 'End']),
-      contains('No quantity on "Cheeseburger"'),
-    );
-    expect(
-      reason(['Order #7', '1 x Cheeseburger', 'Items: 2']),
-      contains('Read 1 item but the receipt says 2'),
-    );
-    expect(
-      reason(['Order #7', 'Order #8', 'End']),
-      contains('Two order numbers'),
-    );
-    expect(reason(['Order #7', 'End']), contains('No items'));
   });
 
   test('manual entry rejections ask to enter, not print', () {

@@ -32,7 +32,7 @@ void main() {
         ];
       });
       final read = await readLocalReceipt(jpeg: jpeg, catalog: [cola, fries]);
-      expect(read.orderNumber, '1044');
+      expect(read.orderNumber, isNull);
       expect(read.wholeReceiptVisible, isTrue);
       expect(read.lines.map((l) => l.match), [
         ReceiptLineMatch.catalog,
@@ -44,7 +44,7 @@ void main() {
     },
   );
 
-  test('tolerates noise outside the invoice but requires every item', () async {
+  test('ignores blurry invoice headers and totals', () async {
     final rows = [
       box('***', .05, confidence: .3),
       box('Заказ Nº 141', .15),
@@ -62,18 +62,44 @@ void main() {
     Future<ReceiptRead> read() =>
         readLocalReceipt(jpeg: jpeg, catalog: [fries]);
     final result = await read();
-    expect(result.orderNumber, '141');
     expect(result.lines.single.productId, fries.id);
     expect(result.lines.single.quantity, 1);
 
-    for (final index in [1, 3, 5, 6, 9]) {
+    for (final index in [1, 3, 9]) {
       rows[index]['confidence'] = .3;
-      expect((await read()).problem, contains('blurry'));
+    }
+    expect((await read()).lines.single.productId, fries.id);
+    for (final index in [5, 6]) {
+      rows[index]['confidence'] = .3;
+      expect((await read()).lines, isEmpty);
       rows[index]['confidence'] = .95;
     }
     rows.add(box('Burger', .36, left: 0));
-    expect((await read()).problem, contains('touches the edge'));
+    expect((await read()).lines.single.productId, fries.id);
   });
+
+  test(
+    'a blurry invoice row breaks the pair without losing later items',
+    () async {
+      mockOcr(
+        (_) async => [
+          box('Заказ № 141', .1),
+          box('Наименование К-во Цена Сумма', .2),
+          box('Fries Medium', .3),
+          box('2 порц х', .4, confidence: .3),
+          box('Burger', .5, left: 0),
+          box('3 шт х', .6),
+          box('Coca-Cola 0.5 L', .7),
+          box('1 шт х', .8),
+          box('Количество блюд: 6', .9),
+        ],
+      );
+      final read = await readLocalReceipt(jpeg: jpeg, catalog: [cola, fries]);
+      expect(read.problem, isNull);
+      expect(read.lines.single.productId, cola.id);
+      expect(read.lines.single.quantity, 1);
+    },
+  );
 
   test('a tilted invoice keeps the next name separate from a quantity and its prices', () async {
     mockOcr(
@@ -89,11 +115,10 @@ void main() {
       ],
     );
     final read = await readLocalReceipt(jpeg: jpeg, catalog: [cola, fries]);
-    expect(read.orderNumber, '141');
     expect(read.lines.map((l) => (l.productId, l.quantity)), [(7, 1), (5, 2)]);
   });
 
-  test('never skips a clipped or low-confidence receipt row', () async {
+  test('skips a clipped or low-confidence ticket row', () async {
     for (final uncertain in [
       box('1 x Burger', .3, confidence: .2),
       box('1 x Burger', .3, left: 0),
@@ -103,15 +128,17 @@ void main() {
           box('#1044', .1),
           box('2 x Fries Medium', .2),
           uncertain,
-          box('Total 12.00', .4),
+          box('1 x Fanta', .4),
+          box('Items: 4', .5),
         ],
       );
       final read = await readLocalReceipt(jpeg: jpeg, catalog: [fries]);
-      expect(read.wholeReceiptVisible, isFalse);
-      expect(
-        read.problem,
-        contains(uncertain['left'] == 0 ? 'edge' : 'blurry'),
-      );
+      expect(read.wholeReceiptVisible, isTrue);
+      expect(read.problem, isNull);
+      expect(read.lines.map((l) => (l.printedName, l.quantity)), [
+        ('Fries', 2),
+        ('Fanta', 1),
+      ]);
     }
   });
 
