@@ -3,8 +3,10 @@ set -euo pipefail
 
 # Regenerates the iOS AppIcon and LaunchImage, and the Android launcher &
 # adaptive foreground icons, from the master SVGs in assets/branding/.
-# The artwork follows the website (packcheck-blush.vercel.app): the ink mark
-# on paper yellow.
+# The artwork follows the website (packcheck-blush.vercel.app): the icon is
+# its takeout-bag mascot with a check seal on paper yellow, and the launch
+# screens show its ink mark. assets/images/app_icon.png is the in-app copy of
+# the icon (PackLogoBadge).
 # Requires: rsvg-convert (librsvg) and python3 with Pillow (PIL).
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -88,6 +90,9 @@ for spec in "${ANDROID_SPECS[@]}"; do
   render_opaque_png "$ICON_SVG" "$legacy_size" "$dir/ic_launcher.png"
   render_transparent_png "$FG_SVG" "$adaptive_size" "$dir/ic_launcher_foreground.png"
 done
+
+echo "Generating in-app icon copy..."
+render_opaque_png "$ICON_SVG" 256 "$ROOT/assets/images/app_icon.png"
 
 echo "Generating iOS launch mark (56pt)..."
 render_transparent_png "$MARK_SVG" 56 "$IOS_LAUNCH_DIR/LaunchImage.png"

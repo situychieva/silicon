@@ -1,7 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
-  <!-- Android adaptive foreground (108dp canvas, 72dp visible): the mark is
-       39dp wide so it matches the legacy icon's proportions. -->
-  <g transform="translate(54 54) scale(1.08) translate(-20 -20)">
-    <path d="M20 2v36M2 20h36M7 7l26 26M7 33 33 7" fill="none" stroke="#141414" stroke-width="4.8"/>
+  <!-- Android adaptive foreground: the app icon artwork (without its yellow
+       background) fitted to the 72dp visible area of the 108dp canvas. -->
+  <g transform="translate(54 54) scale(0.06469) translate(-512 -512) translate(-46 -26)">
+    <g transform="rotate(-4 500 560)">
+      <path d="M300 262 L716 262 L772 858 L244 858 Z" fill="#FFFAF0" stroke="#141414" stroke-width="42" stroke-linejoin="round"/>
+      <path d="M300 344 L341.6 384 L383.2 344 L424.8 384 L466.4 344 L508 384 L549.6 344 L591.2 384 L632.8 344 L674.4 384 L716 344" fill="none" stroke="#141414" stroke-width="34" stroke-linejoin="round" stroke-linecap="round"/>
+      <g fill="#141414">
+        <ellipse cx="430" cy="540" rx="32" ry="50"/>
+        <ellipse cx="590" cy="540" rx="32" ry="50"/>
+        <path d="M396 630 Q510 656 624 630 Q610 770 510 770 Q410 770 396 630 Z"/>
+      </g>
+    </g>
+    <circle cx="760" cy="790" r="136" fill="#141414" stroke="#FFE483" stroke-width="32"/>
+    <path d="M698 792 L744 836 L826 748" fill="none" stroke="#FFE483" stroke-width="42" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

@@ -40,7 +40,9 @@ class PackLogoMark extends StatelessWidget {
   }
 }
 
-/// Rounded paper-yellow tile with the ink mark, matching the app icon.
+/// The app icon as a rounded tile: the takeout bag with a check seal on paper
+/// yellow (`assets/images/app_icon.png`, rendered by
+/// `tool/generate_brand_assets.sh`).
 class PackLogoBadge extends StatelessWidget {
   const PackLogoBadge({super.key, this.size = 76, this.showShadow = true});
 
@@ -66,9 +68,13 @@ class PackLogoBadge extends StatelessWidget {
               ]
             : null,
       ),
-      child: Center(
-        child: PackLogoMark(
-          size: size * 0.54 * 40 / 36,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.225),
+        child: Image.asset(
+          'assets/images/app_icon.png',
+          width: size,
+          height: size,
+          filterQuality: FilterQuality.medium,
           semanticLabel: 'PackCheck logo',
         ),
       ),
