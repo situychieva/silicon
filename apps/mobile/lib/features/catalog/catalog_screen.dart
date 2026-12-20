@@ -12,9 +12,7 @@ import '../vision/data/local_ocr.dart';
 import 'add_product_dialog.dart';
 import 'catalog.dart';
 import 'local_menu_reader.dart';
-import 'package_camera.dart';
 import 'package_registration.dart';
-import 'rotation.dart';
 
 class CatalogScreen extends ConsumerStatefulWidget {
   const CatalogScreen({super.key});
@@ -28,7 +26,6 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
   final _pages = <Uint8List>[];
   final _items = <Product>[];
   final _pending = <PackagePhoto, PendingPhoto>{};
-  Future<Directory>? _rotationCache;
   PackingStore? _store;
   bool _busy = false;
   String? _error;
@@ -49,25 +46,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
   @override
   void dispose() {
     _name.dispose();
-    final cache = _rotationCache;
-    if (cache != null) unawaited(_clearCache(cache));
     super.dispose();
-  }
-
-  Future<void> _clearCache(Future<Directory> cache) async {
-    try {
-      await (await cache).delete(recursive: true);
-    } on FileSystemException {
-      // Temporary camera data may already have been reclaimed.
-    }
-  }
-
-  Future<File> _stageFrame(Uint8List data) async {
-    final cache = await (_rotationCache ??= Directory.systemTemp.createTemp(
-      'angles-',
-    ));
-    return File('${cache.path}/${DateTime.now().microsecondsSinceEpoch}.jpg')
-        .writeAsBytes(data);
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -145,54 +124,36 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
   Future<void> _package([Product? product]) async {
     final picked = <PackagePhoto, PendingPhoto>{};
     Future<PackagePhoto> register(File original) async {
-      final crop = await registerPackagePhoto(await original.readAsBytes());
-      final id = DateTime.now().microsecondsSinceEpoch;
-      final path = 'package-$id.jpg';
-      final photo = (
-        original: path,
-        crop: crop == null ? path : 'crop-$id.jpg',
+      final jpeg = await compute(
+        registerPackagePhoto,
+        await original.readAsBytes(),
       );
-      picked[photo] = (original: original, crop: crop);
+      final id = DateTime.now().microsecondsSinceEpoch;
+      final photo = (original: 'package-$id.jpg', crop: 'crop-$id.jpg');
+      picked[photo] = (original: original, crop: jpeg);
       return photo;
     }
 
-    Future<List<PackagePhoto>?> capture({bool rotation = false}) =>
-        Navigator.of(context).push<List<PackagePhoto>>(
-          MaterialPageRoute(
-            fullscreenDialog: true,
-            builder: (_) => PackageCamera(
-              register: register,
-              stageFrame: rotation ? _stageFrame : null,
-            ),
-          ),
-        );
-
-    final first = product == null ? await capture(rotation: true) : null;
-    if (!mounted || (product == null && first == null)) return;
     final result = await showDialog<ProductDraft>(
       context: context,
-      barrierDismissible: false,
       builder: (_) => AddProductDialog(
         product: product,
-        firstPhotos: first ?? const [],
-        pickPhoto: () async => (await capture())?.single,
-        cropExisting: (photo) async {
-          final source = picked[photo] ?? _pending[photo];
-          final file =
-              source?.original ??
-              File('${_store!.root.path}/${photo.original}');
-          final next = await register(file);
-          return next.original == next.crop ? photo : next;
+        pickPhoto: (source) async {
+          final file = await _picker.pickImage(
+            source: source,
+            maxWidth: 1920,
+            maxHeight: 1920,
+            imageQuality: 95,
+            requestFullMetadata: false,
+          );
+          if (file == null) return null;
+          return register(File(file.path));
         },
-        useOriginal: (photo) {
-          final full = (original: photo.original, crop: photo.original);
-          final source = picked[photo] ?? _pending[photo];
-          if (source != null) {
-            picked[full] = (original: source.original, crop: null);
-          }
-          return full;
-        },
-        imageFor: (photo) => _imageFor(photo, picked[photo]),
+        cropExisting: (photo) =>
+            register(File('${_store!.root.path}/${photo.original}')),
+        imageFor: (photo) => picked.containsKey(photo)
+            ? MemoryImage(picked[photo]!.crop)
+            : _imageFor(photo),
       ),
     );
     if (!mounted || result == null) return;
@@ -221,12 +182,9 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
     setState(() => _items[_items.indexOf(item)] = edited);
   }
 
-  ImageProvider _imageFor(PackagePhoto photo, [PendingPhoto? draft]) {
-    final pending = draft ?? _pending[photo];
-    if (pending != null) {
-      final crop = pending.crop;
-      return crop == null ? FileImage(pending.original) : MemoryImage(crop);
-    }
+  ImageProvider _imageFor(PackagePhoto photo) {
+    final pending = _pending[photo];
+    if (pending != null) return MemoryImage(pending.crop);
     return FileImage(File('${_store!.root.path}/${photo.crop}'));
   }
 
@@ -237,7 +195,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
       image: ResizeImage(provider, width: 120),
       width: 44,
       height: 44,
-      fit: BoxFit.contain,
+      fit: BoxFit.cover,
       errorBuilder: (_, _, _) => const Icon(Icons.broken_image_outlined),
     );
   }
@@ -366,7 +324,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                   Text(
                     _items.isEmpty
                         ? 'Add your first product with a name and a clear packaging photo.'
-                        : 'Tap a product to edit it. Tap its camera or photo to add up to $maxPackagePhotos packaging photos.',
+                        : 'Tap a product to edit it. Tap its camera or photo to add up to three views of the packaging.',
                   ),
                   for (final group in groups.entries) ...[
                     if (groups.length > 1 || group.key != 'Other')

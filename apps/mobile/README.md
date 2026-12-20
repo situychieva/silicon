@@ -12,7 +12,7 @@ flutter run --profile -d <iphone>
 
 ### Live rehearsal
 
-1. Open **Restaurant & menu** and tap **Add**. Take one photo, choose **Gallery**, or tap **Rotate 5s** and turn the package once. Review the photos and enter the receipt name including size and flavor. Tap **Add to inventory**, then **Save**. Finish an active order before editing the catalog.
+1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter the receipt name including size and flavor, then take or choose a packaging photo. Check the automatic crop and add another angle if needed. Tap **Apply**, then **Save**. Finish an active order before editing the catalog.
 2. To import a menu, choose screenshots or photograph pages. Tap **Read on device**. Use one product per row, for example `Coca-Cola 0.5 L 12 000 UZS`. Review each draft, remove headings and correct names, sizes or prices before saving. A failed page leaves the batch available for retry.
 3. Open **Start packing** in landscape or portrait. Center the [printed item list](#on-device-receipts) in the guide. When **Receipt detected** appears, hold steady. The checklist appears over the full-screen camera as soon as the phone reads at least one item, even with an empty catalog. If it can't read any items, it retries once while the paper stays still. Reposition the receipt or tap **Capture** to try again. **Manual order** is available for catalog products.
 4. Move the receipt aside. In **Manual review**, use **Review** to confirm each unit. In **MobileCLIP · Auto-count**, center one photographed package at a time. **Product detected** identifies a candidate. Frame the open bag close up with the front fold spanning most of the image. Keep your hand and the opening in view as you lower the item. **Packing…** means the transfer is pending. Withdraw your empty hand and leave the item visible inside. Look for **Packed** and a count change.
@@ -57,13 +57,9 @@ This clip informed the detector and tracker thresholds. An earlier isolated trac
 
 ### Packaging photos
 
-Center one package in good light against a plain background. Keep the size and flavor visible. For a flat lid, one clear photo may be enough. For a bottle or box, tap **Rotate 5s** when adding a product. Keep the phone steady and turn the product slowly through one full turn.
+Use **Take** or **Choose** to add up to three photos one at a time. Show one label or lid in good light against a plain background. The phone [uses color and contrast](lib/features/catalog/package_registration.dart) to find the label and preview a square crop. If the crop is too small or lacks detail, the app asks for another photo. If the preview misses the distinguishing mark, remove that view and try a closer shot.
 
-The phone [samples one frame every half second](lib/features/catalog/rotation.dart) for five seconds. All ten photos enter the draft in capture order. If the camera misses an interval, the draft contains fewer photos. The first photo appears on the checklist. You can remove photos or add angles up to ten per product.
-
-Each photo goes through [YOLOE](lib/features/catalog/package_registration.dart) on the phone. A clear detection gets a padded crop. If the model fails, detects multiple packages or cannot produce a usable crop, **Using original photo** means the complete image stays in the draft. No other cropper runs. **Use original** also lets you reverse a crop. Tap a thumbnail and **Retake** to replace only that angle. Canceling keeps the previous shot. To edit saved photos, tap the product's camera or thumbnail. **Auto-crop** can process a saved original on request.
-
-The catalog uses a separate box-only export of the same YOLOE-26n-Seg weights as the bag detector. Rebuild it with `uv run tool/export_bag.py --catalog`. Keep its asset name versioned because the runtime caches models by filename. See [model attribution](assets/models/YOLOE-NOTICE).
+Tap a product's camera or thumbnail to manage its photos. The first photo appears on the checklist. The originals and crops stay on the phone. Tap **Auto-crop** on an older uncropped photo to preview a new crop without taking another picture.
 
 ### MobileCLIP-S0 research build
 
@@ -76,7 +72,7 @@ tool/mobileclip.sh test integration_test/mobile_clip_test.dart -d <simulator>
 
 The script downloads the pinned [ONNX image encoder](https://huggingface.co/Xenova/mobileclip_s0) (45.5 MB) and license to `.context/tmp/mobileclip`, verifies SHA-256 and stages them with attribution for the Flutter command. Let it finish before building again. Ordinary builds omit the weights. The phone works offline.
 
-After **Save**, the phone encodes each new packaging photo once in the background. It uses the same 60% center square as the live camera, without extra zooms or rotations. SQLite caches one normalized 512-value embedding per photo by content, model and preprocessing version. A full rotation gives the matcher ten real angles to compare.
+After **Save**, the phone encodes each new packaging photo once in the background. It uses the same 60% center square as the live camera, without extra zooms or rotations. SQLite caches one normalized 512-value embedding per photo by content, model and preprocessing version. The matcher uses each product's best angle.
 
 Open **Start packing**. The checklist shows **Preparing MobileCLIP** while the phone fills cache gaps and warms the encoder. **Review** stays available throughout. If there are no usable photos for the remaining lines or the model fails, the checklist shows **Manual review**. Off-catalog products always require review. Only MobileCLIP identifies products in live video.
 

@@ -18,7 +18,7 @@ final storeProvider = FutureProvider<PackingStore>((ref) async {
   return PackingStore.open(databaseFactory, '${root.path}/packing.db', root);
 });
 
-typedef PendingPhoto = ({File original, Uint8List? crop});
+typedef PendingPhoto = ({File original, Uint8List crop});
 
 /// Keep the first readable thumbnail and all usable reference angles.
 class CatalogReference {
@@ -227,11 +227,9 @@ class PackingStore {
             final file = pending[view];
             if (file != null) {
               final original = await newFile(view.original);
+              final crop = await newFile(view.crop);
               await file.original.copy(original.path);
-              if (view.crop != view.original) {
-                final crop = await newFile(view.crop);
-                await crop.writeAsBytes(file.crop!);
-              }
+              await crop.writeAsBytes(file.crop);
             }
             await txn.insert('package_photos', {
               'product_id': id,

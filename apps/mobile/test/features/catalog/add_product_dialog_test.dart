@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:packcheck/features/catalog/add_product_dialog.dart';
 import 'package:packcheck/features/catalog/catalog.dart';
@@ -8,126 +9,161 @@ import '../../support/package_photo.dart';
 
 void main() {
   const front = (original: 'front.jpg', crop: 'front-crop.jpg');
-  const full = (original: 'front.jpg', crop: 'front.jpg');
   const side = (original: 'side.jpg', crop: 'side-crop.jpg');
   const top = (original: 'top.jpg', crop: 'top-crop.jpg');
   final preview = MemoryImage(img.encodeJpg(packagePhoto()));
 
-  Future<void> tap(WidgetTester tester, Finder finder) async {
-    await tester.ensureVisible(finder);
-    await tester.tap(finder);
-    await tester.pumpAndSettle();
-  }
-
-  testWidgets('an original needs only a nonblank name to add', (tester) async {
+  testWidgets('adding a product needs just a photo and a nonblank name', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MaterialApp(home: Scaffold()));
     final result = showDialog<ProductDraft>(
       context: tester.element(find.byType(Scaffold)),
       builder: (_) => AddProductDialog(
-        firstPhotos: const [full],
         imageFor: (_) => preview,
-        pickPhoto: () async => null,
+        pickPhoto: (source) async =>
+            source == ImageSource.camera ? null : front,
       ),
     );
     await tester.pumpAndSettle();
-    final button = find.widgetWithText(FilledButton, 'Add to inventory');
+
+    bool canApply() => tester
+        .widget<TextButton>(find.widgetWithText(TextButton, 'Apply'))
+        .enabled;
     final name = find.byType(TextField);
-    expect(find.text('Using original photo'), findsOneWidget);
-    expect(find.text('Auto-crop'), findsNothing);
-    expect(tester.widget<FilledButton>(button).enabled, isFalse);
+    expect(name, findsOneWidget);
+    expect(find.text('Product name'), findsOneWidget);
+    expect(canApply(), isFalse);
+
+    await tester.enterText(name, 'Juice');
+    await tester.tap(find.text('Take'));
+    await tester.pumpAndSettle();
+    expect(canApply(), isFalse);
+
     await tester.enterText(name, '   ');
-    await tester.pump();
-    expect(tester.widget<FilledButton>(button).enabled, isFalse);
+    await tester.tap(find.text('Choose'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsOneWidget);
+    expect(canApply(), isFalse);
+
     await tester.enterText(name, '  Apple juice  ');
     await tester.pump();
-    await tap(tester, find.text('Retake'));
-    await tap(tester, button);
+    expect(canApply(), isTrue);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
     final product = await result;
     expect(product!.name, 'Apple juice');
-    expect(product.photos, [full]);
+    expect(product.photos, [front]);
   });
 
-  testWidgets(
-    'the crop and original are reversible before adding another angle',
-    (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
-      final result = showDialog<ProductDraft>(
-        context: tester.element(find.byType(Scaffold)),
-        builder: (_) => AddProductDialog(
-          firstPhotos: const [front],
-          imageFor: (_) => preview,
-          pickPhoto: () async => side,
-          useOriginal: (_) => full,
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Juice');
-      await tap(tester, find.text('Use original'));
-      expect(find.text('Using original photo'), findsOneWidget);
-      await tap(tester, find.text('Use crop'));
-      expect(find.text('Auto-cropped photo'), findsOneWidget);
-      await tap(tester, find.text('Add angle'));
-      await tap(tester, find.byTooltip('View photo 1'));
-      await tap(tester, find.text('Use original'));
-      await tap(tester, find.text('Add to inventory'));
-      expect((await result)!.photos, [full, side]);
-    },
-  );
-
-  testWidgets(
-    'rotation starts with all ten photos and allows an in-place retake',
-    (tester) async {
-      await tester.pumpWidget(const MaterialApp(home: Scaffold()));
-      final photos = [
-        for (var i = 1; i <= 10; i++) (original: '$i.jpg', crop: 'crop-$i.jpg'),
-      ];
-      int attempts = 0;
-      final result = showDialog<ProductDraft>(
-        context: tester.element(find.byType(Scaffold)),
-        builder: (_) => AddProductDialog(
-          firstPhotos: photos,
-          imageFor: (_) => preview,
-          pickPhoto: () async {
-            if (attempts++ == 0) throw const FormatException();
-            return full;
-          },
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Add angle'), findsNothing);
-      await tester.enterText(find.byType(TextField), 'Juice');
-      await tap(tester, find.byTooltip('View photo 10'));
-      await tap(tester, find.text('Retake'));
-      expect(find.textContaining('Could not read'), findsOneWidget);
-      expect(find.byTooltip('View photo 10'), findsOneWidget);
-      await tap(tester, find.text('Retake'));
-      expect(find.text('Using original photo'), findsOneWidget);
-      await tap(tester, find.text('Add to inventory'));
-      expect((await result)!.photos, [...photos.take(9), full]);
-    },
-  );
-
-  testWidgets('cancel discards removals and re-cropping of an existing photo', (
+  testWidgets('an unsuitable photo is explained without losing other angles', (
     tester,
   ) async {
-    final item = Product(name: 'Juice', photos: [full, side, top]);
+    final item = Product(name: 'Juice', photos: [front]);
     await tester.pumpWidget(const MaterialApp(home: Scaffold()));
     final result = showDialog<ProductDraft>(
       context: tester.element(find.byType(Scaffold)),
       builder: (_) => AddProductDialog(
         product: item,
         imageFor: (_) => preview,
-        pickPhoto: () async => null,
-        cropExisting: (_) async => front,
+        pickPhoto: (source) async {
+          if (source == ImageSource.camera) {
+            throw const FormatException('Too little detail.');
+          }
+          return side;
+        },
       ),
     );
     await tester.pumpAndSettle();
-    await tap(tester, find.text('Auto-crop'));
-    expect(find.text('Auto-crop'), findsNothing);
-    await tap(tester, find.byTooltip('Remove photo'));
-    expect(find.text('Add angle'), findsOneWidget);
-    await tap(tester, find.byType(CloseButton));
+    await tester.tap(find.text('Take'));
+    await tester.pumpAndSettle();
+    expect(find.text('Too little detail.'), findsOneWidget);
+    expect(find.text('1 of 3 photos'), findsOneWidget);
+    await tester.tap(find.text('Choose'));
+    await tester.pumpAndSettle();
+    expect(find.text('Too little detail.'), findsNothing);
+    await tester.tap(find.byTooltip('View photo 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Remove photo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await result)!.photos, [side]);
+    expect(item.photos, [front]);
+  });
+
+  testWidgets('the limit bounds matching work and cancel discards removals', (
+    tester,
+  ) async {
+    final item = Product(name: 'Juice', photos: [front, side, top]);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final result = showDialog<ProductDraft>(
+      context: tester.element(find.byType(Scaffold)),
+      builder: (_) => AddProductDialog(
+        product: item,
+        imageFor: (_) => preview,
+        pickPhoto: (_) async => null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Choose'), findsNothing);
+    await tester.tap(find.byTooltip('Remove photo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Choose'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
     expect(await result, isNull);
-    expect(item.photos, [full, side, top]);
+    expect(item.photos, [front, side, top]);
+  });
+
+  testWidgets('applying preserves saved photos above the new limit', (
+    tester,
+  ) async {
+    const back = (original: 'back.jpg', crop: 'back-crop.jpg');
+    final item = Product(name: 'Juice', photos: [front, side, top, back]);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final result = showDialog<ProductDraft>(
+      context: tester.element(find.byType(Scaffold)),
+      builder: (_) => AddProductDialog(
+        product: item,
+        imageFor: (_) => preview,
+        pickPhoto: (_) async => null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('View photo 4'), findsOneWidget);
+    expect(find.text('Take'), findsNothing);
+    expect(find.text('Choose'), findsNothing);
+    expect(find.textContaining('You can add another angle'), findsNothing);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await result)!.photos, [front, side, top, back]);
+  });
+
+  testWidgets('auto-crop replaces an old view only in the draft', (
+    tester,
+  ) async {
+    final item = Product(name: 'Juice', photo: 'old.jpg');
+    await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+    final result = showDialog<ProductDraft>(
+      context: tester.element(find.byType(Scaffold)),
+      builder: (_) => AddProductDialog(
+        product: item,
+        imageFor: (_) => preview,
+        pickPhoto: (_) async => null,
+        cropExisting: (photo) async {
+          expect(photo.original, 'old.jpg');
+          return front;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Auto-crop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Auto-crop'), findsNothing);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await result)!.photos, [front]);
+    expect(item.photo, 'old.jpg');
   });
 }
