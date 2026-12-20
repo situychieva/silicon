@@ -13,7 +13,6 @@ import '../../../app/theme.dart';
 import '../application/providers.dart';
 import '../application/session.dart';
 import '../data/capture.dart';
-import '../data/package_matcher.dart';
 import '../data/packing_store.dart';
 import '../domain/engine/order.dart';
 import '../domain/packing_view.dart';
@@ -118,13 +117,13 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       return;
     }
     final now = _lastImage = DateTime.now();
-    // A lid may face the camera for only half a second. The lightweight
-    // visual pass can run at 10 Hz while JPEG/OCR stays at 2 Hz.
+    // Run the encoder at 2 Hz. The cheaper color fallback can run at 10 Hz.
     if (s.canMatchPackage &&
         (_lastPackage == null ||
-            now.difference(_lastPackage!).inMilliseconds >= 98)) {
+            now.difference(_lastPackage!).inMilliseconds >=
+                (s.usingMobileClip ? 495 : 98))) {
       _lastPackage = now;
-      unawaited(_matchPackage(s, image, now));
+      unawaited(_matchPackage(s, image, camera, now));
     }
     if (_sample != null &&
         now.difference(_sample!).inMilliseconds < (s.active ? 495 : 245)) {
@@ -163,11 +162,12 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   Future<void> _matchPackage(
     PackingSession session,
     CameraImage image,
+    CameraController camera,
     DateTime at,
   ) async {
     final token = session.generation;
     try {
-      await session.packageFrame(PackageImage.camera(cameraBuffer(image)), at);
+      await session.cameraPackage(cameraBuffer(image), rotationFor(camera), at);
     } catch (_) {
       if (mounted && token == session.generation) {
         session.pause('Could not process camera pictures. Tap Retry');
@@ -244,7 +244,10 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         error ??
         switch (view) {
           _ when s?.problem != null => 'Paused',
-          ChecklistView() => 'Tap each packed item',
+          ChecklistView() =>
+            s?.usingMobileClip == true
+                ? 'MobileCLIP · Tap to confirm'
+                : 'Tap each packed item',
           _ => 'On-device OCR',
         };
     final close = IconButton(

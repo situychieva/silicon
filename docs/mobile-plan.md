@@ -113,11 +113,9 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 ## 7. On-device catalog matching
 
-The v0 test lab for this item was removed from the app on 2026-12-19. Rebuild it when the trial starts.
+The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) runs in the packing screen. It indexes five zoom views per registered angle when packing opens and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames can suggest a product. Only the packer confirms a unit.
 
-Item 16 tests whether MobileCLIP-S0 can narrow the [full catalog](../README.md#on-device-catalog-matching) to three candidates while the packer works. Start with recorded frames, then run beside the live stream with local results visible only in the test log. Use the same locally sampled frames as the live label reader.
-
-### Build the index during onboarding
+### Further index experiments
 
 1. **Mobile** uses the same encoder weights and preprocessing on both platforms. Check that the same packaging photos give the same product rankings on iPhone and Android before testing live capture.
 2. For each approved packaging photo from item 7, encode the original view and the [20 deterministic variations](benchmarks/packaging-2026-12-19.md#reference-views) in the background. Keep each normalized 512-value vector with its product ID. Discard the temporary images. At 100 products with one photo each, the vectors alone take about 4.1 MiB (`100 × 21 × 512 × 4` bytes).

@@ -26,11 +26,13 @@ class CatalogReference {
     required this.product,
     this.packagingJpeg,
     this.signature,
+    this.crops = const [],
   });
 
   final CatalogProduct product;
   final Uint8List? packagingJpeg;
   final PackageSignature? signature;
+  final List<String> crops;
 }
 
 class SavedOrder {
@@ -55,7 +57,7 @@ class PackingStore {
     final db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onUpgrade: (db, oldVersion, _) async {
           if (oldVersion < 2) await _removeSamples(db);
           if (oldVersion < 3) await _createSettings(db);
@@ -67,6 +69,7 @@ class PackingStore {
               'SELECT id, 0, photo, photo FROM products WHERE photo IS NOT NULL',
             );
           }
+          if (oldVersion < 5) await _createEmbeddings(db);
         },
         onCreate: (db, _) async {
           await db.execute(
@@ -83,6 +86,7 @@ class PackingStore {
           );
           await _createSettings(db);
           await _createPhotos(db);
+          await _createEmbeddings(db);
         },
       ),
     );
@@ -97,6 +101,32 @@ class PackingStore {
     'CREATE TABLE package_photos (product_id INTEGER NOT NULL, '
     'position INTEGER NOT NULL, original TEXT NOT NULL, crop TEXT NOT NULL, '
     'PRIMARY KEY (product_id, position))',
+  );
+
+  static Future<void> _createEmbeddings(Database db) => db.execute(
+    'CREATE TABLE IF NOT EXISTS package_embeddings (crop TEXT PRIMARY KEY, '
+    'fingerprint TEXT NOT NULL, vectors BLOB NOT NULL)',
+  );
+
+  Future<Uint8List?> embeddings(String crop, String fingerprint) async {
+    final rows = await db.query(
+      'package_embeddings',
+      columns: ['vectors'],
+      where: 'crop = ? AND fingerprint = ?',
+      whereArgs: [crop, fingerprint],
+    );
+    return rows.firstOrNull?['vectors'] as Uint8List?;
+  }
+
+  // A background encode may finish after the merchant removed the photo.
+  Future<void> saveEmbeddings(
+    String crop,
+    String fingerprint,
+    Uint8List vectors,
+  ) => db.execute(
+    'INSERT OR REPLACE INTO package_embeddings (crop, fingerprint, vectors) '
+    'SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM package_photos WHERE crop = ?)',
+    [crop, fingerprint, vectors, crop],
   );
 
   // Only remove unchanged version 1 rows. A user can have a real product
@@ -211,6 +241,10 @@ class PackingStore {
             });
           }
         }
+        await txn.execute(
+          'DELETE FROM package_embeddings WHERE crop NOT IN '
+          '(SELECT crop FROM package_photos)',
+        );
       });
     } catch (_) {
       await _discardPhotos(created);
@@ -246,6 +280,7 @@ class PackingStore {
     return items.map((p) {
       Uint8List? thumbnail;
       final signatures = <PackageSignature>[];
+      final crops = <String>[];
       for (final view in p.photos) {
         try {
           final bytes = File('$directory/${view.crop}').readAsBytesSync();
@@ -254,7 +289,10 @@ class PackingStore {
               ? encodeResizedJpeg(image, 384)
               : bytes;
           final signature = PackageImage.photo(image).reference();
-          if (signature != null) signatures.add(signature);
+          if (signature != null) {
+            signatures.add(signature);
+            crops.add(view.crop);
+          }
         } catch (_) {
           // A missing or damaged view must not hide the other angles or block OCR.
         }
@@ -263,6 +301,7 @@ class PackingStore {
         product: p.catalog,
         packagingJpeg: thumbnail,
         signature: PackageSignature.combine(signatures),
+        crops: crops,
       );
     }).toList();
   }

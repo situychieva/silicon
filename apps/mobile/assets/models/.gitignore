@@ -1,0 +1,4 @@
+# Staged by tool/mobileclip.sh for a research build only.
+*.onnx
+LICENSE
+NOTICE

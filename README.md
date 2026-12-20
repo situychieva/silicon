@@ -224,9 +224,9 @@ With caching disabled for all requests, the same token counts would cost about $
 
 ### On-device catalog matching
 
-**Post-demo trial for v2.** Start with one clear photo of the actual package per product variant. During onboarding, generate 20 additional views of each photo by changing rotation, framing, zoom, perspective, lighting and blur. Use MobileCLIP-S0 to encode each view, including the original, as a vector of numbers (an embedding). Store the 21 embeddings on the phone.
+The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package suggestions. It stores five embeddings per catalog photo on the phone, one for the original center crop and four for zoom variations. The standard build uses color and edge matching.
 
-During packing, encode each held item once per analyzed frame. Search the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. Rank each product by its closest view and keep the top three distinct products. In the [post-demo trial](docs/mobile-plan.md#7-on-device-catalog-matching), compare the results with labeled clips. Local predictions cannot tick a line, clear an alert or verify an order.
+During packing, the encoder compares the center of the frame with the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. It ranks products by their closest view and keeps the top three distinct products. Only a clear winner across two recent frames can produce a hint. Local predictions cannot tick a line, clear an alert or verify an order. See the [evaluation plan](docs/mobile-plan.md#7-on-device-catalog-matching).
 
 #### Catalog augmentation benchmark
 
