@@ -21,7 +21,7 @@ class PackingRules {
   /// An unidentified item over the bag this many frames needs a check.
   final int framesUnknownOverBag;
 
-  /// Nothing packed for this long while lines remain: say what is missing.
+  /// Show a reminder after this much idle time with items left to pack.
   final Duration missingAfter;
 
   /// View blocked or bag out of sight longer than this: visibility gap.
@@ -60,7 +60,7 @@ final class AlertCleared extends PackingEffect {
   final Discrepancy discrepancy;
 }
 
-/// Spoken once per pause in packing.
+/// Shown once per pause in packing.
 final class MissingReminder extends PackingEffect {
   const MissingReminder(this.lines, this.message);
   final List<OrderLine> lines;
@@ -185,7 +185,7 @@ class PackingEngine {
   final String orderNumber;
   final PackingRules rules;
 
-  /// Names for spoken messages, by product ID.
+  /// Names for alerts, by product ID.
   final Map<int, CatalogProduct> catalog;
 
   final _lines = <int, OrderLine>{};

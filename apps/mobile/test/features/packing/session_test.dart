@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:packcheck/features/catalog/catalog.dart';
+import 'package:packcheck/features/packing/application/providers.dart';
 import 'package:packcheck/features/packing/application/session.dart';
 import 'package:packcheck/features/packing/data/capture.dart';
 import 'package:packcheck/features/packing/data/frame_buffer.dart';
@@ -23,13 +25,9 @@ void main() {
   late PackingStore store;
   late PackingSession session;
   late List<Cue> cues;
-  late List<String> words;
   final jpeg = Uint8List(3);
   Future<void> start({bool replay = false}) async {
-    session = PackingSession(store, (cue, said) {
-      cues.add(cue);
-      words.add(said);
-    }, replay: replay);
+    session = PackingSession(store, cues.add, replay: replay);
     await session.load();
   }
 
@@ -49,7 +47,6 @@ void main() {
       Product(name: 'French fries'),
     ]);
     cues = [];
-    words = [];
     await start();
   });
   tearDown(() async {
@@ -59,22 +56,56 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test('packing events trigger only haptics on the platform channel', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final calls = <(String, Object?)>[];
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      calls.add((call.method, call.arguments));
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+
+    final container = ProviderContainer.test(
+      overrides: [storeProvider.overrideWith((_) async => store)],
+    );
+    await container.read(storeProvider.future);
+    final ready = Completer<PackingSession>();
+    container.listen(sessionProvider(false), (_, next) {
+      if (!ready.isCompleted && next != null && next.ready) {
+        ready.complete(next);
+      }
+    });
+    final live = await ready.future;
+    await live.manual('12', {1: 2});
+    live.markPacked(1);
+    live.finish();
+    live.correct(live.checks.single.id, lineId: 1);
+    await live.saved;
+    expect(live.view, isA<VerifiedView>());
+    const light = ('HapticFeedback.vibrate', 'HapticFeedbackType.lightImpact');
+    const heavy = ('HapticFeedback.vibrate', 'HapticFeedbackType.heavyImpact');
+    expect(calls, [light, heavy, light, light]);
+  });
+
   test(
     'each tap confirms one unit and complete lines cannot be overcounted',
     () async {
       await session.manual('98', {1: 2, 2: 1});
-      words.clear();
       session.markPacked(1);
       expect(session.lines.first.packed, 1);
       session.markPacked(1);
       session.markPacked(1);
       session.markPacked(99);
       expect(session.lines.map((line) => line.packed), [2, 0]);
-      expect(words, ['Cheeseburger, 1 of 2', 'Cheeseburger, 2 of 2']);
+      expect((session.view as ChecklistView).caption, 'Cheeseburger added');
+      expect(cues, [Cue.added, Cue.added]);
       session.markPacked(2);
       await session.saved;
       expect(session.view, isA<VerifiedView>());
-      expect(cues, [Cue.speech, Cue.added, Cue.added, Cue.added, Cue.verified]);
+      expect(cues, [Cue.added, Cue.added, Cue.added, Cue.verified]);
     },
   );
 
@@ -102,7 +133,7 @@ void main() {
       await frame();
       expect(caption(), isNot(contains('French fries')));
       expect(session.lines.single.packed, 0);
-      expect(cues, [Cue.speech]);
+      expect(cues, isEmpty);
       expect(await store.orders(active: false), isEmpty);
     },
   );
@@ -151,7 +182,7 @@ void main() {
         DateTime.now(),
       );
       expect(view().progress.packed, 0);
-      expect(cues, [Cue.speech]);
+      expect(cues, isEmpty);
       session.markPacked(view().suggestedLineId!);
       expect(view().suggestedLineId, isNull);
       await show();
@@ -159,7 +190,7 @@ void main() {
       expect(view().caption, 'Already packed · Cheeseburger');
       expect(view().suggestedLineId, isNull);
       expect(view().progress.packed, 1);
-      expect(cues, [Cue.speech, Cue.added]);
+      expect(cues, [Cue.added]);
     },
   );
 
@@ -203,6 +234,8 @@ void main() {
     session.finish();
     session.markPacked(1);
     expect(session.lines.single.packed, 0);
+    expect(session.checks.single.message, 'Cheeseburger is missing');
+    expect(cues, [Cue.warning]);
     final id = session.checks.single.id;
     session.correct(id, lineId: 1);
     session.correct(id, lineId: 1);
@@ -263,12 +296,12 @@ void main() {
       expect(session.references, hasLength(2));
       expect(session.references.first.packagingJpeg, isNotEmpty);
       expect(session.references.last.packagingJpeg, isNull);
-      expect(cues, [Cue.speech]);
+      expect(cues, isEmpty);
       session.markPacked(1);
       await session.saved;
       expect(session.view, isA<VerifiedView>());
       expect(session.canScan, isFalse);
-      expect(cues, [Cue.speech, Cue.added, Cue.verified]);
+      expect(cues, [Cue.added, Cue.verified]);
       expect(
         (await store.orders(active: false)).single.snapshot.packedUnits,
         1,
@@ -311,7 +344,8 @@ void main() {
       session.dispose();
       await start();
       expect(session.lines.map((e) => e.packed), [1, 0]);
-      expect(cues.where((c) => c == Cue.speech), hasLength(1));
+      expect((session.view as ChecklistView).caption, 'Order resumed');
+      expect(cues, [Cue.added]);
       session.finish();
       final id = session.checks.single.id;
       session.correct(id, lineId: 2);
@@ -365,7 +399,7 @@ void main() {
       await scan;
       expect(session.lines.single.productId, 2);
       expect(await store.used(), {'2'});
-      expect(cues, [Cue.speech]);
+      expect(cues, isEmpty);
     },
   );
 
@@ -379,7 +413,7 @@ void main() {
     expect(await store.orders(active: true), isEmpty);
     expect(await store.orders(active: false), isEmpty);
     expect(await store.used(), isEmpty);
-    expect(words.last, 'Order 7 cancelled.');
+    expect(cues, [Cue.added]);
 
     // Nothing is resumed on reopen, and the same number starts again.
     session.dispose();

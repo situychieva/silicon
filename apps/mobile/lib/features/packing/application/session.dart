@@ -13,12 +13,12 @@ import '../domain/engine/receipt.dart';
 import '../domain/package_tracker.dart';
 import '../domain/packing_view.dart';
 
-enum Cue { speech, warning, added, verified }
+enum Cue { warning, added, verified }
 
 class PackingSession extends ChangeNotifier {
   PackingSession(this.store, this.feedback, {this.replay = false});
   final PackingStore store;
-  final void Function(Cue, String) feedback;
+  final ValueChanged<Cue> feedback;
   final bool replay;
   final _used = <String>{};
   List<CatalogReference> references = [];
@@ -279,10 +279,6 @@ class PackingSession extends ChangeNotifier {
     final token = generation;
     await saved;
     if (token != generation || closed || storageError != null) return;
-    feedback(
-      Cue.speech,
-      'Order ${order.orderNumber}. ${order.totalUnits} ${order.totalUnits == 1 ? 'item' : 'items'}. Start packing.',
-    );
     notifyListeners();
   }
 
@@ -387,8 +383,6 @@ class PackingSession extends ChangeNotifier {
       });
     }
     await saved;
-    if (closed || storageError != null) return;
-    feedback(Cue.speech, 'Order $number cancelled.');
   }
 
   void correct(int id, {int? lineId}) {
@@ -420,20 +414,14 @@ class PackingSession extends ChangeNotifier {
           _labelHint = null;
           _previousLabel = null;
           caption = '${line.label} added';
-          feedback(
-            Cue.added,
-            line.expected == 1
-                ? line.label
-                : '${line.label}, ${line.packed} of ${line.expected}',
-          );
+          feedback(Cue.added);
         case ItemRemoved():
           caption = 'Item removed';
         case MissingReminder(:final message):
           reminder = message;
-          feedback(Cue.speech, message);
-        case AlertRaised(:final discrepancy):
+        case AlertRaised():
           _packages = PackageTracker();
-          feedback(Cue.warning, discrepancy.message);
+          feedback(Cue.warning);
         case OrderVerified():
           final s = _engine!.snapshot;
           _success = OrderProgress(
@@ -458,7 +446,7 @@ class PackingSession extends ChangeNotifier {
   Future<void> _verified() async {
     await saved;
     if (closed || storageError != null) return;
-    feedback(Cue.verified, 'Order verified. Seal the bag.');
+    feedback(Cue.verified);
     notifyListeners();
     if (!replay) {
       _reset = Timer(const Duration(seconds: 3), () {

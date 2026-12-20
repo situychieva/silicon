@@ -45,7 +45,6 @@ dependencies:
   wakelock_plus: ^1.8.0
   battery_plus: ^7.1.2
   sqflite: ^2.4.8
-  flutter_tts: ^4.2.5
 
 dev_dependencies:
   integration_test:
