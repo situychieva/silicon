@@ -20,12 +20,29 @@ Future<List<String>> readTextRows(Uint8List jpeg) async => [
 Future<List<OcrRow>> recognizeText(
   Uint8List jpeg, {
   bool receipt = false,
-}) async {
+}) async => _rows(await _recognize(jpeg), receipt: receipt);
+
+typedef LabelBox = ({
+  String text,
+  double left,
+  double top,
+  double right,
+  double bottom,
+});
+
+/// Preserve row locations for associating label text with a camera instance.
+Future<List<LabelBox>> readLabelBoxes(Uint8List jpeg) async {
+  final result = <LabelBox>[];
+  _rows(await _recognize(jpeg), receipt: false, located: result);
+  return result;
+}
+
+Future<List<_TextBox>> _recognize(Uint8List jpeg) async {
   try {
     final result = await _channel
         .invokeListMethod<Map<Object?, Object?>>('recognize', jpeg)
         .timeout(const Duration(seconds: 15));
-    return _rows(result!.map(_TextBox.new).toList(), receipt: receipt);
+    return result!.map(_TextBox.new).toList();
   } on TimeoutException {
     throw OcrFailure.timeout;
   } catch (_) {
@@ -79,7 +96,11 @@ String? _problem(List<_TextBox> boxes) {
 /// OCR can report the quantity column separately, even after all the names.
 /// Keep each problem with its row so unrelated noise doesn't hide an
 /// otherwise readable invoice or obscure the reason an item was rejected.
-List<OcrRow> _rows(List<_TextBox> boxes, {required bool receipt}) {
+List<OcrRow> _rows(
+  List<_TextBox> boxes, {
+  required bool receipt,
+  List<LabelBox>? located,
+}) {
   boxes.sort((a, b) => a.center.compareTo(b.center));
   final rows = <List<_TextBox>>[];
   for (final box in boxes) {
@@ -113,6 +134,17 @@ List<OcrRow> _rows(List<_TextBox> boxes, {required bool receipt}) {
             )) {
       return (text: first.text, problem: _problem([first]));
     }
-    return (text: row.map((box) => box.text).join(' '), problem: _problem(row));
+    final text = row.map((box) => box.text).join(' ');
+    final problem = _problem(row);
+    if (located != null && problem == null) {
+      located.add((
+        text: text,
+        left: first.left,
+        right: row.map((b) => b.right).reduce(math.max),
+        top: row.map((b) => b.top).reduce(math.min),
+        bottom: row.map((b) => b.bottom).reduce(math.max),
+      ));
+    }
+    return (text: text, problem: problem);
   }).toList();
 }

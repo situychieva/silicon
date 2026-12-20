@@ -15,11 +15,45 @@ flutter run --profile -d <iphone>
 1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter the receipt name including size and flavor, then take or choose a packaging photo. Check the automatic crop and add another angle if needed. Tap **Apply**, then **Save**. Finish an active order before editing the catalog.
 2. To import a menu, choose screenshots or photograph pages. Tap **Read on device**. Use one product per row, for example `Coca-Cola 0.5 L 12 000 UZS`. Review each draft, remove headings and correct names, sizes or prices before saving. A failed page leaves the batch available for retry.
 3. Open **Start packing** in landscape or portrait. Center the [printed item list](#on-device-receipts) in the guide. When **Receipt detected** appears, hold steady. The checklist opens automatically as soon as the phone reads at least one item, even with an empty catalog. If it can't read any items, it retries once while the paper stays still. Reposition the receipt or tap **Capture** to try again. **Manual order** is available for catalog products.
-4. Move the receipt aside. Show one package at a time until you feel a vibration and see the count change. Two clear photo matches or two exact reads of the name and variant count one unit automatically. A partial label prompts you to show the full text. The phone counts what it sees, so keep other packages out of view. It cannot tell whether an item entered the bag.
-5. For another unit of the same product, keep the first one out of view for at least 2.5 seconds before showing the next. **+N more** opens the full checklist. Both camera layouts update automatically, including hidden rows.
-6. The last item verifies the order automatically when no checks remain. **Review** is optional for missing items or camera failures. Verified orders appear in **Order history**. **Cancel** drops the order without saving it and frees its number. Remove the receipt before scanning again.
+4. Move the receipt aside. Show one package at a time. **Product detected** identifies a candidate. Frame the open bag close up with the front fold spanning most of the image. Keep your hand and the opening in view as you lower the item. **Packing…** means the transfer is pending. Withdraw your empty hand and leave the item visible inside. Look for **Packed** and a count change.
+5. For identical items, leave a clear interval of at least 2.5 seconds before the next pickup. **+N more** opens the full checklist. Both camera layouts update automatically, including hidden rows.
+6. **Check bag** means the view or the transfer needs attention. Put back wrong or extra items and tap **Put back or removed**. Use **Review** to confirm missed units. To reverse a count before verification, choose **Review → Remove a packed item → Remove one**. The last item verifies the order when no transfers or checks remain. Verified orders appear in **Order history**. **Cancel** drops the order and frees its number. Remove the receipt before scanning again.
 
-Run `flutter test integration_test -d <simulator>` to exercise native OCR, catalog editing, automatic counting, corrections and history. Rehearse camera capture with real packaging on a physical phone.
+Run `flutter test integration_test -d <simulator>` for native OCR, ONNX, a simulated transfer, corrections and history. Rehearse on physical phones before relying on automatic counting.
+
+### Offline bag entry prototype
+
+The bundled [YOLOE-26n-Seg](https://docs.ultralytics.com/models/yoloe/) export runs in ONNX Runtime. The v2 model uses two prompts, an open paper bag and a hand with fingers. No runtime downloads or training are needed. To rebuild, run `uv run tool/export_bag.py` from this directory. Only the build step fetches weights. Change the asset filename in the script, detector and ignore rule if you replace the model, since the plugin caches assets by filename. See [model attribution](assets/models/YOLOE-NOTICE) and [Ultralytics licensing](https://www.ultralytics.com/license) before distribution.
+
+1. **Recognize the product.** Two matching photo crops less than 700 ms apart can start a transfer. Native OCR can also start one from two exact single-row labels within two seconds. Both methods require overlapping positions. Live label previews use a 640-pixel maximum side to leave time for the next motion frame. Receipt photos retain the separate high-resolution capture. Partial text supplies hints. While the app looks for a product, photo matching continues during OCR.
+2. **Check the bag and hand.** Only the recognition frame and the following frames of that deposit run YOLOE. It checks for a wide bag and supplies hand masks. The [front fold](lib/features/packing/data/front_rim.dart) comes from the image itself.
+3. **Confirm one deposit.** The [tracker](lib/features/packing/domain/engine/rim_transfer.dart) follows the colors of the matched crop and the touching hand. It requires downward movement, progressive occlusion at the fold, hand withdrawal and a stable remnant for at least 180 ms. The [engine](lib/features/packing/domain/engine/packing_engine.dart) then counts once and stops tracking. A second hand, conflicting identity, loss of the fold or package, or a gap over 650 ms requires a check.
+
+Use one item at a time. Similar colors, camera motion and dark or crumpled rims can defeat these checks. The app cannot detect unrecognized items or later removals. Check the contents before handoff. **Review** stays available after a model failure. A restart restores counts and flags interrupted transfers.
+
+Run the deterministic scenarios or replay the six-package recording on a Mac with FFmpeg and an iOS simulator.
+
+```sh
+flutter test test/features/packing/engine test/features/packing/bag_geometry_test.dart test/features/packing/rim_transfer_test.dart
+tool/replay_bag.sh /path/to/IMG_0824.MOV <ios-simulator-id>
+tool/replay_bag.sh /path/to/IMG_0824.MOV <ios-simulator-id> --second
+tool/replay_bag.sh /path/to/IMG_0824.MOV <ios-simulator-id> --stream
+```
+
+**Local result, 20 December 2026.** The iPhone 17 Pro simulator counted **all six deposits** in order with zero manual checks using both sets of catalog photos. Each run also tested six simulated withdrawals by reversing the observed approach just before release. None earned credit. The earlier continuous detector ran on all 260 packing frames. The simplified detector ran **124 times** with the first photo set and **115 times** with the second, a reduction of 52–56%. These counts measure model invocations. Battery savings and phone speed remain unmeasured.
+
+| Product | First photo set | Second photo set |
+|---|---:|---:|
+| Coca-Cola | 6.7 s | 6.7 s |
+| Fanta | 11.7 s | 11.7 s |
+| Fuse Tea | 17.9 s | 17.9 s |
+| Ketchup chili | 21.9 s | 22.0 s |
+| Sarimsoqli | 25.7 s | 25.7 s |
+| Pishloqli | 28.8 s | 28.8 s |
+
+The replay creates a six-item checklist for the three bottles and three sauce cups shown in the clip. The printed receipt lists 13 items. The test checks the count and product order after each frame, the release timing for each unit and verification after the final release. It never supplies a manual correction. Both photo sets come from this recording. The default and `--second` runs exclude the corresponding reference frames and immediate neighbors from photo matching. The `--stream` run offers all frames at 100 ms intervals, skipping busy frames as the live camera does. All runs use the same camera analysis code.
+
+This clip informed the detector and tracker thresholds. An earlier isolated tracker experiment missed deposits at 5 fps. Aim for 10 fps and use **Review** for uncertain counts. Validate on held-out neck-mounted clips on iOS and Android for false verifications, alert latency, sustained frame rate, heat and the nine-in-ten rehearsal target.
 
 ### Packaging photos
 
@@ -38,7 +72,7 @@ tool/mobileclip.sh test integration_test/mobile_clip_test.dart -d <simulator>
 
 The script downloads the pinned [ONNX image encoder](https://huggingface.co/Xenova/mobileclip_s0) (45.5 MB) and license to `.context/tmp/mobileclip`, verifies SHA-256 and stages them with attribution for the Flutter command. Let it finish before building again. Ordinary builds omit the weights. The phone works offline.
 
-Open **Start packing** with at least one packaging photo. The phone uses color matching while it indexes the photos in the background. The checklist shows **MobileCLIP** when ready. Center one package in the camera and hold it steady for about a second. Two recent matches count an ordered unit. OCR and photo matching share the same count for a package in view. If the encoder fails, color matching resumes.
+Open **Start packing** with at least one packaging photo. The phone uses color matching while it indexes the photos in the background. The checklist shows **MobileCLIP** when ready. Center one package in the camera and hold it steady for about a second. Two recent matches identify a package. OCR and photo matching share the same transfer evidence. If the encoder fails, color matching resumes.
 
 Each angle contributes [five center crops](../../docs/benchmarks/packaging-2026-12-19.md#reference-views) at 60%, 40%, 50%, 75% and 90% of the shorter side. SQLite caches normalized 512-value embeddings by photo content, model and preprocessing version. At up to two frames per second, the encoder reads the central 60% square and ranks the full catalog by each product's best cosine similarity. The experimental match cutoffs are 0.71 with a 0.06 lead over the next product. Uncertain frames contribute no match. The center crop cannot detect hands or bag entry.
 
@@ -112,7 +146,7 @@ Switch between merchant and packing mode with `context.go(...)`, not `push`. Eac
 
 ## Packing engine
 
-The pure Dart engine counts a detected unit only on an unfinished line with no open checks. It handles reminders, corrections and automatic verification. Tests in `test/features/packing/engine/` also exercise scripted hand and bag observations. The live scanner cannot detect pickups, drops or removals.
+The pure Dart engine applies [bag entry and removal rules](../../README.md#the-rules), reminders, corrections and automatic verification. Tests in `test/features/packing/engine/` feed timestamped hand masks, synthetic images and identities through the same engine.
 
 ## iOS
 

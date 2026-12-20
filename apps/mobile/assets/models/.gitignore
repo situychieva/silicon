@@ -2,3 +2,6 @@
 *.onnx
 LICENSE
 NOTICE
+
+# Offline packing detector, built by tool/export_bag.py
+!yoloe_26n_bag_v2.onnx

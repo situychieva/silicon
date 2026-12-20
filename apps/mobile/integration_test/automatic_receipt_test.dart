@@ -8,10 +8,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:packcheck/features/packing/application/providers.dart';
+import 'package:packcheck/features/packing/application/session.dart';
+import 'package:packcheck/features/packing/data/bag_entry_detector.dart';
+import 'package:packcheck/features/packing/data/frame_buffer.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
+import 'package:packcheck/features/packing/domain/bag_frame.dart';
 import 'package:packcheck/features/packing/ui/checklist_screen.dart';
 import 'package:packcheck/features/packing/ui/live_screen.dart';
 import 'package:sqflite/sqflite.dart';
+
+import '../test/support/bag_scene.dart';
+
+/// The printed test image contains only text. Supply synthetic bag images
+/// and hand masks for the simulated deposits and use real camera, OCR and session code.
+class _Bag implements BagEntryDetector {
+  Pose pose = Pose.empty;
+  @override
+  Future<BagFrame> detect(FrameBuffer frame, int rotation, DateTime at) async =>
+      scene(at, pose);
+  @override
+  Future<void> close() async {}
+}
 
 /// Feed the real scanner a preview and still on simulators without a camera.
 /// Capture, native OCR, validation, persistence and the view change run normally.
@@ -143,9 +161,15 @@ void main() {
       CameraPlatform.instance = original;
       await camera.frames.close();
     });
+    final bag = _Bag();
+    final session = PackingSession(store, (_) {}, detector: bag);
+    await session.load();
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [storeProvider.overrideWith((ref) async => store)],
+        overrides: [
+          storeProvider.overrideWith((ref) async => store),
+          sessionProvider.overrideWith((_) => session),
+        ],
         child: const MaterialApp(home: LiveScreen()),
       ),
     );
@@ -168,7 +192,7 @@ void main() {
     Future<void> present(CameraImageData image, int frames) async {
       for (var i = 0; i < frames; i++) {
         camera.frames.add(image);
-        await tester.pump(const Duration(milliseconds: 550));
+        await tester.pump(const Duration(milliseconds: 210));
         if (find.text('Order verified').evaluate().isNotEmpty) break;
       }
     }
@@ -176,10 +200,24 @@ void main() {
     await present(frame, 4);
     expect(find.text('0/2 packed'), findsOneWidget);
     final pie = preview(printLabel('Apple pie'));
-    await present(pie, 7);
+    Future<void> deposit() async {
+      bag.pose = Pose.held;
+      await present(pie, 10);
+      expect(find.textContaining('Product detected'), findsOneWidget);
+      for (final pose in entry) {
+        bag.pose = pose;
+        await present(pie, 1);
+      }
+    }
+
+    bag.pose = Pose.held;
+    await present(pie, 6);
+    expect(find.text('0/2 packed'), findsOneWidget);
+    await deposit();
     expect(find.text('1/2 packed'), findsOneWidget);
-    await present(preview(printLabel('')), 7);
-    await present(pie, 7);
+    bag.pose = Pose.empty;
+    await present(preview(printLabel('')), 14);
+    await deposit();
     expect(find.text('Order verified'), findsOneWidget);
     expect((await store.orders(active: false)).single.snapshot.packedUnits, 2);
     expect(camera.captures, 1);

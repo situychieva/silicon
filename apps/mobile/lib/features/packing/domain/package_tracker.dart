@@ -33,6 +33,8 @@ class PackageTracker {
 class CountedUnits {
   final _lastSeen = <int, DateTime>{};
 
+  void unlock(int lineId) => _lastSeen.remove(lineId);
+
   void lock(int lineId, DateTime at) => _lastSeen[lineId] = at;
 
   /// Record even a single hit to keep a held unit locked. Returns true if

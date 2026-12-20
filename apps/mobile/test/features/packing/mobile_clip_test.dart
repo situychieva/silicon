@@ -13,6 +13,7 @@ import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../support/bag_scene.dart';
 import '../../support/package_photo.dart';
 
 FrameBuffer _camera(img.Image image) => FrameBuffer(
@@ -170,11 +171,24 @@ void main() {
         await session.load();
         await ready.future;
         await session.manual('1', {7: 2});
-        Future<void> show() => session.cameraPackage(frame, 0, DateTime.now());
+        var at = DateTime.now();
+        DateTime step(Pose pose) {
+          at = at.add(const Duration(milliseconds: 100));
+          session.observeBag(scene(at, pose));
+          return at;
+        }
+
+        final live = _camera(framedPackage());
+        Future<void> show() async {
+          at = at.add(const Duration(milliseconds: 100));
+          final match = await session.cameraPackage(live, 0, at);
+          session.observeBag(scene(at, Pose.held), match: match);
+        }
+
         await show();
         final pending = Completer<Float32List>();
         encoder.query = () => pending.future;
-        final later = show();
+        final later = session.cameraPackage(frame, 0, DateTime.now());
         expect(session.canMatchPackage, isFalse);
         session.pause('Interrupted');
         session.resume();
@@ -183,20 +197,24 @@ void main() {
         await show();
         expect(session.lines.single.packed, 0);
         await show();
+        expect(session.lines.single.packed, 0);
+        entry.forEach(step);
         expect(session.lines.single.packed, 1);
 
         encoder.query = () async => throw StateError('Inference failed');
-        await show();
+        await session.cameraPackage(frame, 0, step(Pose.settled));
         expect(session.usingMobileClip, isFalse);
         expect(encoder.closed, isTrue);
         expect(session.lines.single.packed, 1);
-        await show();
-        await show();
+        for (var i = 0; i < 2; i++) {
+          await session.cameraPackage(frame, 0, step(Pose.settled));
+        }
         expect(session.lines.single.packed, 1);
         await session.cancel();
         await session.manual('2', {7: 1});
         await show();
         await show();
+        entry.forEach(step);
         await session.saved;
         expect(session.view, isA<VerifiedView>());
       },

@@ -11,6 +11,7 @@ import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../test/support/bag_scene.dart';
 import '../test/support/package_photo.dart';
 
 void main() {
@@ -68,8 +69,14 @@ void main() {
     expect(session.lines.single.packed, 0);
     await session.cancel();
     await session.manual('14', {2: 1});
-    await session.cameraPackage(frame, 0, DateTime.now());
-    await session.cameraPackage(frame, 0, DateTime.now());
+    var at = DateTime.now();
+    for (final pose in [Pose.held, Pose.held, ...entry]) {
+      at = at.add(const Duration(milliseconds: 100));
+      final match = pose == Pose.held
+          ? await session.cameraPackage(frame, 0, at)
+          : null;
+      session.observeBag(scene(at, pose), match: match);
+    }
     await session.saved;
     expect(session.view, isA<VerifiedView>());
     expect((await store.orders(active: false)).single.snapshot.packedUnits, 1);
