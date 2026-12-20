@@ -89,6 +89,11 @@ void main() {
     expect((await store.products()).single.name, 'Burger');
     await tap('Restaurant & menu');
     await waitFor('Burger');
+    await tester.tap(find.byTooltip('Manage packaging photos'));
+    await tester.pumpAndSettle();
+    await tap('Take');
+    await tap('Apply');
+    await waitFor('2 photos');
     await tester.enterText(find.byType(TextField), 'Test kitchen');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tap('Burger');
@@ -110,6 +115,13 @@ void main() {
     expect(product.variant, isNull);
     expect(product.price, isNull);
     expect(await store.photo(product.photo!), jpeg);
+    expect(product.photos, hasLength(2));
+    for (final view in product.photos) {
+      final crop = img.decodeJpg(await store.photo(view.crop))!;
+      expect(crop.width, crop.height);
+      expect(crop.width, lessThan(label.width));
+    }
+    expect((await store.references()).single.signature, isNotNull);
     await tap('Manual order');
     await tester.enterText(find.byType(TextField), '1042');
     await tester.testTextInput.receiveAction(TextInputAction.done);
