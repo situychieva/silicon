@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 
 import '../../vision/data/local_ocr.dart';
 import '../../vision/data/local_receipt_reader.dart';
+import '../data/frame_buffer.dart';
+import '../data/mobile_clip_matcher.dart';
 import '../data/package_matcher.dart';
 import '../data/packing_store.dart';
 import '../domain/engine/label_matching.dart';
@@ -16,7 +18,9 @@ import '../domain/packing_view.dart';
 enum Cue { warning, added, verified }
 
 class PackingSession extends ChangeNotifier {
-  PackingSession(this.store, this.feedback);
+  PackingSession(this.store, this.feedback, {this.mobileClip});
+  final MobileClipMatcher? mobileClip;
+  bool get usingMobileClip => mobileClip?.ready ?? false;
   final PackingStore store;
   final ValueChanged<Cue> feedback;
   final _used = <String>{};
@@ -36,6 +40,7 @@ class PackingSession extends ChangeNotifier {
       running &&
       active &&
       !_matching &&
+      (!usingMobileClip || !mobileClip!.busy) &&
       _signatures.isNotEmpty &&
       checks.isEmpty;
   bool _readingLabel = false;
@@ -131,6 +136,17 @@ class PackingSession extends ChangeNotifier {
     }
     if (closed) return;
     ready = true;
+    if (mobileClip != null && _signatures.isNotEmpty) {
+      unawaited(_prepareMobileClip());
+    }
+    notifyListeners();
+  }
+
+  Future<void> _prepareMobileClip() async {
+    await mobileClip!.prepare(store, references);
+    if (closed || !usingMobileClip) return;
+    // Require two hits from the same matcher, even across a mid-order switch.
+    _packages = PackageTracker();
     notifyListeners();
   }
 
@@ -281,15 +297,34 @@ class PackingSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Keep the visual path independent of the slower OCR request. Only
-  /// the sampled map and compact catalog cross the isolate boundary.
-  Future<void> packageFrame(PackageImage image, DateTime at) async {
+  Future<void> cameraPackage(FrameBuffer frame, int rotation, DateTime at) {
+    if (!usingMobileClip) {
+      return packageFrame(PackageImage.camera(frame), at);
+    }
+    return _observePackage(at, () async {
+      final hits = await mobileClip!.shortlist(frame, rotation);
+      if (!closed && !usingMobileClip) {
+        _packages = PackageTracker();
+        notifyListeners();
+      }
+      return MobileClipMatcher.suggestion(hits);
+    });
+  }
+
+  Future<void> packageFrame(PackageImage image, DateTime at) =>
+      _observePackage(at, () => compute(image.match, _signatures));
+
+  /// Both visual matchers are independent of OCR and only produce hints.
+  Future<void> _observePackage(
+    DateTime at,
+    Future<int?> Function() match,
+  ) async {
     if (!canMatchPackage) return;
     final tracker = _packages;
     final token = generation;
     _matching = true;
     try {
-      final id = await compute(image.match, _signatures);
+      final id = await match();
       if (tracker != _packages ||
           checks.isNotEmpty ||
           DateTime.now().difference(at) >= const Duration(milliseconds: 700)) {
@@ -453,6 +488,7 @@ class PackingSession extends ChangeNotifier {
   void dispose() {
     closed = true;
     _invalidate();
+    mobileClip?.dispose();
     _reset?.cancel();
     super.dispose();
   }

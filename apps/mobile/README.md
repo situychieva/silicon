@@ -26,6 +26,21 @@ Show one label or lid in good light against a plain background. The phone looks 
 
 Tap a product's camera or thumbnail to manage up to three angles. The first photo appears on the checklist. Packing compares the best angle of each product against the other products. The original picker files and compact crops stay on the phone. Existing single-photo entries keep their previous framing. Tap **Auto-crop** on an older photo to preview a new crop without taking another picture.
 
+### MobileCLIP-S0 research build
+
+Use this build only for noncommercial research under [Apple's model license](https://huggingface.co/apple/MobileCLIP-S0/blob/main/LICENSE). From `apps/mobile` with Flutter 3.50.3, run either command separately.
+
+```sh
+tool/mobileclip.sh run --profile -d <phone>
+tool/mobileclip.sh test integration_test/mobile_clip_test.dart -d <simulator>
+```
+
+The script downloads the pinned [ONNX image encoder](https://huggingface.co/Xenova/mobileclip_s0) (45.5 MB) and license to `.context/tmp/mobileclip`, verifies SHA-256 and stages them with attribution for the Flutter command. Let it finish before building again. Ordinary builds omit the weights. The phone works offline.
+
+Open **Start packing** with at least one packaging photo. The phone uses color matching while it indexes the photos in the background. The checklist shows **MobileCLIP** when ready. Center one package in the camera and hold it steady for about a second. A suggestion still requires two recent matches and a tap to count a unit. OCR runs independently. If the encoder fails, color matching resumes.
+
+Each angle contributes [five center crops](../../docs/benchmarks/packaging-2026-12-19.md#reference-views) at 60%, 40%, 50%, 75% and 90% of the shorter side. SQLite caches normalized 512-value embeddings by photo content, model and preprocessing version. At up to two frames per second, the encoder reads the central 60% square and ranks the full catalog by each product's best cosine similarity. The experimental hint cutoffs are 0.71 with a 0.06 lead over the next product. Uncertain frames give no new hint. The center crop cannot detect hands or bag entry.
+
 ### Replay the six-package regression
 
 With FFmpeg on the path, run this from `apps/mobile` after `flutter pub get`.

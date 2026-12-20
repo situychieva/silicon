@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:packcheck/features/packing/data/frame_buffer.dart';
+import 'package:packcheck/features/packing/data/mobile_clip_encoder.dart';
 
 /// Smooth gradients plus a different blue level per quadrant, so both
 /// orientation and position errors show up.
@@ -80,6 +81,20 @@ FrameBuffer _yuv(img.Image image) {
 }
 
 void main() {
+  test('MobileCLIP receives aligned RGB crops from iOS and Android', () {
+    final landscape = _testImage(640, 360);
+    final ios = clipCameraInput((
+      _bgra(img.copyRotate(landscape, angle: 90)),
+      0,
+    ));
+    final android = clipCameraInput((_yuv(landscape), 90));
+    var error = 0.0;
+    for (var i = 0; i < ios.length; i++) {
+      error += (ios[i] - android[i]).abs();
+    }
+    expect(error / ios.length, lessThan(.01));
+  });
+
   test('BGRA frames read back the original colors', () {
     final image = _testImage(64, 36);
     final read = pixelReader(_bgra(image));
