@@ -25,19 +25,22 @@ void main() {
   group('visible labels', () {
     final lines = order1044().lines;
     String? hint(List<String> rows) =>
-        matchVisibleLabel(rows, demoCatalog.values, lines);
+        matchVisibleLabel(rows, demoCatalog.values, lines)?.caption;
 
     test('accepts a name fragment or a label surrounded by other text', () {
-      expect(hint(['FRIES']), 'Label matches French fries');
-      expect(hint(['Fresh French fries today']), 'Label matches French fries');
-      expect(hint(['Fanta']), 'Label matches Fanta Orange 0.5 L');
+      expect(hint(['FRIES']), 'Show full label · French fries');
+      expect(
+        hint(['Fresh French fries today']),
+        'Show full label · French fries',
+      );
+      expect(hint(['Fanta']), 'Show full label · Fanta Orange 0.5 L');
       expect(hint(['cola']), 'Not ordered · Coca-Cola 0.5 L');
       expect(
         matchVisibleLabel(
           ['fries'],
           demoCatalog.values,
           [lines[1].withPacked(1)],
-        ),
+        )?.caption,
         'Already packed · French fries',
       );
     });
@@ -48,15 +51,20 @@ void main() {
         const CatalogProduct(id: 20, name: 'French fries with cheese'),
         const CatalogProduct(id: 21, name: 'Fanta Orange', variant: '1 L'),
       ];
-      String? match(String row) => matchVisibleLabel([row], catalog, lines);
+      String? match(String row) =>
+          matchVisibleLabel([row], catalog, lines)?.caption;
       expect(match('French fries'), 'Label matches French fries');
       expect(match('fries'), isNull);
       expect(match('Fanta Orange'), isNull);
-      expect(match('Fanta 500 ml'), 'Label matches Fanta Orange 0.5 L');
+      expect(match('Fanta 500 ml'), 'Show full label · Fanta Orange 0.5 L');
       expect(match('Fanta 1 L'), 'Not ordered · Fanta Orange 1 L');
       expect(
-        matchVisibleLabel(['Fanta', '500 ml'], catalog, lines),
-        'Label matches Fanta Orange 0.5 L',
+        matchVisibleLabel(['Fanta', '500 ml'], catalog, lines)?.lineId,
+        isNull,
+      );
+      expect(
+        matchVisibleLabel(['Fanta Orange', '500 ml'], catalog, lines)?.lineId,
+        5,
       );
     });
 
@@ -72,7 +80,10 @@ void main() {
       ];
       expect(matchVisibleLabel(['M'], [], items), isNull);
       expect(matchVisibleLabel(['0.5'], [], items), isNull);
-      expect(matchVisibleLabel(['FRI'], [], items), 'Label matches FRI M');
+      expect(
+        matchVisibleLabel(['FRI'], [], items)?.caption,
+        'Show full label · FRI M',
+      );
     });
 
     test('ignores noise, conflicting labels and multiple products', () {

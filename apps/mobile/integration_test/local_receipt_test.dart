@@ -92,9 +92,9 @@ void main() {
       name: drafts.single.name,
       expected: 1,
     );
-    expect(
-      matchVisibleLabel(rows, [], [line]),
-      'Label matches Double Cheeseburger',
-    );
+    expect(matchVisibleLabel(rows, [], [line]), (
+      caption: 'Show full label · Double Cheeseburger',
+      lineId: null,
+    ));
   });
 }

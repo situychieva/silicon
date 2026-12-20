@@ -216,6 +216,7 @@ class PackingEngine {
   // -- Read access ----------------------------------------------------------
 
   List<OrderLine> get lines => List.unmodifiable(_lines.values);
+  OrderLine? lineForProduct(int productId) => _lines[_lineByProduct[productId]];
   List<Discrepancy> get openDiscrepancies => List.unmodifiable(_open.values);
   bool get hasPendingCheck =>
       _pickups.values.any((p) => p.status == _PickupStatus.pending);
@@ -418,8 +419,7 @@ class PackingEngine {
     return effects;
   }
 
-  /// The packer pressed Finish: pending checks go to manual review and
-  /// missing lines are reported.
+  /// The packer requested a review of pending checks and missing lines.
   List<PackingEffect> finish(DateTime now) {
     if (_verified) return const [];
     final effects = <PackingEffect>[];
@@ -445,8 +445,8 @@ class PackingEngine {
     return effects;
   }
 
-  /// A tap on a remaining checklist row confirms one unit. Open checks
-  /// must be resolved through their own actions before packing continues.
+  /// A stable detection of an unfinished line counts one unit.
+  /// Open checks must be resolved before packing continues.
   List<PackingEffect> markPacked(int lineId, DateTime now) {
     final line = _lines[lineId];
     if (status != OrderStatus.packing || line == null || line.complete) {

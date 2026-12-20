@@ -30,7 +30,6 @@ final class ChecklistView extends PackingView {
     required this.caption,
     this.receiptWarning,
     this.inHand,
-    this.suggestedLineId,
   });
 
   final String orderNumber;
@@ -43,10 +42,6 @@ final class ChecklistView extends PackingView {
 
   /// Independent of temporary camera hints and packing reminders.
   final String? receiptWarning;
-
-  /// Tapping the visual suggestion confirms this unfinished line, even
-  /// when it is below the visible part of the list.
-  final int? suggestedLineId;
 
   /// Product recognized in the packer's hand but not yet in the bag.
   final ProductRef? inHand;

@@ -51,7 +51,7 @@ void main() {
     expect(find.text('Say item names'), findsNothing);
     expect(
       find.text(
-        'Receipts, menus and package labels are read on this device. Confirm each item as you pack.',
+        'Receipts, menus and package labels are read on this device. Show one item at a time to count it automatically.',
       ),
       findsOneWidget,
     );

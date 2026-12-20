@@ -227,10 +227,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
           }
           return FractionallySizedBox(
             heightFactor: .9,
-            child: RemainingItemsSheet(
-              view: view,
-              onPacked: session.markPacked,
-            ),
+            child: RemainingItemsSheet(view: view),
           );
         },
       ),
@@ -240,6 +237,8 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   Future<void> _cancel(PackingSession s, String orderNumber) async {
     _dialog = true;
     _mode(null);
+    // A pending match must not verify the order behind the cancel dialog.
+    s.discardFrames();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -288,8 +287,8 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
           _ when s?.problem != null => 'Paused',
           ChecklistView() =>
             s?.usingMobileClip == true
-                ? 'MobileCLIP · Tap to confirm'
-                : 'Tap each packed item',
+                ? 'MobileCLIP · Auto-count'
+                : 'Auto-count',
           _ => 'On-device OCR',
         };
     final close = IconButton(
@@ -333,11 +332,11 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
             onPressed: () => _cancel(s, view.orderNumber),
             child: const Text('Cancel', style: TextStyle(color: Colors.white)),
           ),
-        if (view is ChecklistView)
+        if (view is ChecklistView && s.checks.isEmpty)
           TextButton(
             onPressed: s.finish,
             child: const Text(
-              'Finish',
+              'Review',
               style: TextStyle(color: PackColors.scanFrame),
             ),
           ),
@@ -419,7 +418,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                     return ChecklistScreen(
                       view: view,
                       scale: scale,
-                      onPacked: s.markPacked,
                       onShowAll: () => _showRemaining(s),
                       photos: {
                         for (final l in s.lines)
@@ -723,7 +721,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                     view.remaining.length > 3
                 ? 2
                 : 3,
-            onPacked: s.markPacked,
             onShowAll: () => _showRemaining(s),
           );
           // In landscape, stacking alerts above the receipt warning and

@@ -64,7 +64,7 @@ class HomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 16),
               Text(
-                'Receipts, menus and package labels are read on this device. Confirm each item as you pack.',
+                'Receipts, menus and package labels are read on this device. Show one item at a time to count it automatically.',
                 key: const Key('env-label'),
                 style: text.bodySmall,
                 textAlign: TextAlign.center,

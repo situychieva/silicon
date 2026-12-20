@@ -61,7 +61,24 @@ void main() {
   });
 
   test(
-    'requires two recent hits and bridges blur without repeating a hint',
+    'a counted line needs evidence of absence before it can count again',
+    () {
+      final units = CountedUnits();
+      DateTime at(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
+      units.lock(1, at(0));
+      expect(units.observe(1, at(3000)), isTrue, reason: 'camera stall');
+      expect(units.observe(2, at(3100)), isFalse);
+      units.lock(2, at(3100));
+      units.observe(null, at(5300));
+      expect(units.observe(1, at(5400)), isTrue, reason: 'brief blur');
+      units.observe(null, at(5600));
+      expect(units.observe(2, at(5800)), isFalse);
+      expect(units.observe(1, at(5900)), isTrue);
+    },
+  );
+
+  test(
+    'requires two recent hits and bridges blur without repeating a match',
     () {
       final tracker = PackageTracker();
       DateTime at(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);

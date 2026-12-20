@@ -140,29 +140,26 @@ void main() {
     expect(g.inFrame.bottom, lessThan(700 / 852));
   });
 
-  testWidgets(
-    'a suggestion can confirm a hidden line in either camera layout',
-    (tester) async {
-      _useLandscapePhone(tester);
-      final view = ChecklistView(
-        orderNumber: '141',
-        lines: [for (var id = 1; id <= 13; id++) _line(id, 'Product $id')],
-        caption: 'Looks like Product 11',
-        suggestedLineId: 11,
-      );
-      final packed = <int>[];
-      for (final screen in [
-        ChecklistScreen(view: view, scale: 1, onPacked: packed.add),
-        ChecklistOverlay(view: view, scale: 1, onPacked: packed.add),
-      ]) {
-        await tester.pumpWidget(MaterialApp(home: Scaffold(body: screen)));
-        expect(find.text('Product 11'), findsNothing);
-        await tester.tap(find.text('Looks like Product 11'));
-        expect(packed.single, 11);
-        packed.clear();
-      }
-    },
-  );
+  testWidgets('counts and captions are read-only in both camera layouts', (
+    tester,
+  ) async {
+    _useLandscapePhone(tester);
+    final view = ChecklistView(
+      orderNumber: '141',
+      lines: [_line(1, 'Burger', expected: 2, packed: 1)],
+      caption: 'Burger added',
+    );
+    for (final screen in [
+      ChecklistScreen(view: view, scale: 1),
+      ChecklistOverlay(view: view, scale: 1),
+    ]) {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: screen)));
+      expect(find.text('Burger added'), findsOneWidget);
+      expect(find.text('1/2'), findsOneWidget);
+      expect(find.byIcon(Icons.add_task), findsNothing);
+      expect(find.byType(InkWell), findsNothing);
+    }
+  });
 
   testWidgets('portrait stacks the camera above the remaining items', (
     tester,
@@ -235,6 +232,18 @@ void main() {
       );
       await session.scan(() async => Uint8List(1));
       session.pause('Camera unavailable');
+      // Feed camera samples between pumps without starting a real camera.
+      var at = DateTime.now();
+      Future<void> show(String label) async {
+        session.resume();
+        mockOcr((_) async => boxes([label]));
+        for (var i = 0; i < 2; i++) {
+          at = at.add(const Duration(milliseconds: 500));
+          await session.frame(Uint8List(1), at);
+        }
+        if (session.active) session.pause('Camera unavailable');
+      }
+
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
@@ -268,7 +277,12 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(cola);
+        expect(tester.widget<ListTile>(cola).onTap, isNull);
+        if (i == 1) {
+          at = at.add(const Duration(seconds: 3));
+          await show('');
+        }
+        await show('Cola 1 L');
         await tester.pumpAndSettle();
         expect(session.lines.last.packed, i + 1);
         if (i == 0) {
@@ -285,10 +299,10 @@ void main() {
       }
       expect(cola, findsNothing);
       for (final line in session.lines.take(19)) {
-        session.markPacked(line.lineId);
+        await show(line.label);
       }
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'Product T'));
+      await show('Product T');
       await tester.pumpAndSettle();
       expect(sheet, findsNothing);
       expect(find.text('Order verified'), findsOneWidget);

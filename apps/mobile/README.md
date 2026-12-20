@@ -15,10 +15,11 @@ flutter run --profile -d <iphone>
 1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter the receipt name including size and flavor, then take or choose a packaging photo. Check the automatic crop and add another angle if needed. Tap **Apply**, then **Save**. Finish an active order before editing the catalog.
 2. To import a menu, choose screenshots or photograph pages. Tap **Read on device**. Use one product per row, for example `Coca-Cola 0.5 L 12 000 UZS`. Review each draft, remove headings and correct names, sizes or prices before saving. A failed page leaves the batch available for retry.
 3. Open **Start packing** in landscape or portrait. Center the [printed item list](#on-device-receipts) in the guide. When **Receipt detected** appears, hold steady. The checklist opens automatically as soon as the phone reads at least one item, even with an empty catalog. If it can't read any items, it retries once while the paper stays still. Reposition the receipt or tap **Capture** to try again. **Manual order** is available for catalog products.
-4. During packing, show one label or lid at a time, facing the camera for about half a second. The phone checks colors and edges against the full catalog up to ten times per second. Two recent matches can show a **Looks like** suggestion. Separately, two consecutive matching text reads can show a label hint. Similar wrappers can be confused, and items on the counter may be visible.
-5. **Check the product and tap once per packed unit** in split view or full camera. Tap its row or the suggestion with the check icon. Tap **+N more** to open a scrollable list of all remaining items. Each tap confirms one unit, and completed items drop off the list. The checklist updates on screen, with haptic feedback for confirmations and alerts. Use **Finish** to review missing items. These controls work even if the camera fails. Verified orders appear in **Order history**. **Cancel** drops the order without saving it and frees its number. Remove the receipt before scanning again.
+4. Move the receipt aside. Show one package at a time until you feel a vibration and see the count change. Two clear photo matches or two exact reads of the name and variant count one unit automatically. A partial label prompts you to show the full text. The phone counts what it sees, so keep other packages out of view. It cannot tell whether an item entered the bag.
+5. For another unit of the same product, keep the first one out of view for at least 2.5 seconds before showing the next. **+N more** opens the full checklist. Both camera layouts update automatically, including hidden rows.
+6. The last item verifies the order automatically when no checks remain. **Review** is optional for missing items or camera failures. Verified orders appear in **Order history**. **Cancel** drops the order without saving it and frees its number. Remove the receipt before scanning again.
 
-Run `flutter test integration_test -d <simulator>` to exercise native OCR, catalog editing, packing confirmations and history. Rehearse camera capture with real packaging on a physical phone.
+Run `flutter test integration_test -d <simulator>` to exercise native OCR, catalog editing, automatic counting, corrections and history. Rehearse camera capture with real packaging on a physical phone.
 
 ### Packaging photos
 
@@ -37,9 +38,9 @@ tool/mobileclip.sh test integration_test/mobile_clip_test.dart -d <simulator>
 
 The script downloads the pinned [ONNX image encoder](https://huggingface.co/Xenova/mobileclip_s0) (45.5 MB) and license to `.context/tmp/mobileclip`, verifies SHA-256 and stages them with attribution for the Flutter command. Let it finish before building again. Ordinary builds omit the weights. The phone works offline.
 
-Open **Start packing** with at least one packaging photo. The phone uses color matching while it indexes the photos in the background. The checklist shows **MobileCLIP** when ready. Center one package in the camera and hold it steady for about a second. A suggestion still requires two recent matches and a tap to count a unit. OCR runs independently. If the encoder fails, color matching resumes.
+Open **Start packing** with at least one packaging photo. The phone uses color matching while it indexes the photos in the background. The checklist shows **MobileCLIP** when ready. Center one package in the camera and hold it steady for about a second. Two recent matches count an ordered unit. OCR and photo matching share the same count for a package in view. If the encoder fails, color matching resumes.
 
-Each angle contributes [five center crops](../../docs/benchmarks/packaging-2026-12-19.md#reference-views) at 60%, 40%, 50%, 75% and 90% of the shorter side. SQLite caches normalized 512-value embeddings by photo content, model and preprocessing version. At up to two frames per second, the encoder reads the central 60% square and ranks the full catalog by each product's best cosine similarity. The experimental hint cutoffs are 0.71 with a 0.06 lead over the next product. Uncertain frames give no new hint. The center crop cannot detect hands or bag entry.
+Each angle contributes [five center crops](../../docs/benchmarks/packaging-2026-12-19.md#reference-views) at 60%, 40%, 50%, 75% and 90% of the shorter side. SQLite caches normalized 512-value embeddings by photo content, model and preprocessing version. At up to two frames per second, the encoder reads the central 60% square and ranks the full catalog by each product's best cosine similarity. The experimental match cutoffs are 0.71 with a 0.06 lead over the next product. Uncertain frames contribute no match. The center crop cannot detect hands or bag entry.
 
 ### Replay the six-package regression
 
@@ -111,7 +112,7 @@ Switch between merchant and packing mode with `context.go(...)`, not `push`. Eac
 
 ## Packing engine
 
-The pure Dart engine handles checklist confirmations, reminders, checks and verification. `test/features/packing/engine/` also exercises automatic counting rules with scripted hand and bag observations. Live recognition provides suggestions only. It never generates hand or bag observations or changes counts without confirmation.
+The pure Dart engine counts a detected unit only on an unfinished line with no open checks. It handles reminders, corrections and automatic verification. Tests in `test/features/packing/engine/` also exercise scripted hand and bag observations. The live scanner cannot detect pickups, drops or removals.
 
 ## iOS
 

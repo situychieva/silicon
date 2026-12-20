@@ -96,7 +96,7 @@ class _ReceiptCamera extends CameraPlatform {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  testWidgets('a steady receipt opens packing without a tap or a catalog', (
+  testWidgets('receipt to verified order without a tap or a catalog', (
     tester,
   ) async {
     final root = await Directory.systemTemp.createTemp('automatic_receipt');
@@ -107,27 +107,33 @@ void main() {
       root,
     );
     addTearDown(store.db.close);
-    final paper = img.Image(width: 900, height: 1200);
-    img.fill(paper, color: img.ColorRgb8(145, 145, 145));
-    img.drawString(
-      paper,
-      '2 x Apple pie',
-      font: img.arial48,
-      x: 300,
-      y: 540,
-      color: img.ColorRgb8(15, 15, 15),
-    );
-    final frame = CameraImageData(
+    img.Image printLabel(String text) {
+      final paper = img.Image(width: 900, height: 1200);
+      img.fill(paper, color: img.ColorRgb8(145, 145, 145));
+      img.drawString(
+        paper,
+        text,
+        font: img.arial48,
+        x: 300,
+        y: 540,
+        color: img.ColorRgb8(15, 15, 15),
+      );
+      return paper;
+    }
+
+    CameraImageData preview(img.Image image) => CameraImageData(
       format: const CameraImageFormat(ImageFormatGroup.bgra8888, raw: 0),
-      width: paper.width,
-      height: paper.height,
+      width: image.width,
+      height: image.height,
       planes: [
         CameraImagePlane(
-          bytes: paper.getBytes(order: img.ChannelOrder.bgra),
-          bytesPerRow: paper.width * 4,
+          bytes: image.getBytes(order: img.ChannelOrder.bgra),
+          bytesPerRow: image.width * 4,
         ),
       ],
     );
+    final paper = printLabel('2 x Apple pie');
+    final frame = preview(paper);
     final original = CameraPlatform.instance;
     final camera = _ReceiptCamera(
       await File('${root.path}/receipt.jpg').writeAsBytes(img.encodeJpg(paper)),
@@ -159,6 +165,24 @@ void main() {
     final saved = (await store.orders(active: true)).single.snapshot;
     expect(saved.totalUnits, 2);
     expect(saved.packedUnits, 0);
+    Future<void> present(CameraImageData image, int frames) async {
+      for (var i = 0; i < frames; i++) {
+        camera.frames.add(image);
+        await tester.pump(const Duration(milliseconds: 550));
+        if (find.text('Order verified').evaluate().isNotEmpty) break;
+      }
+    }
+
+    await present(frame, 4);
+    expect(find.text('0/2 packed'), findsOneWidget);
+    final pie = preview(printLabel('Apple pie'));
+    await present(pie, 7);
+    expect(find.text('1/2 packed'), findsOneWidget);
+    await present(preview(printLabel('')), 7);
+    await present(pie, 7);
+    expect(find.text('Order verified'), findsOneWidget);
+    expect((await store.orders(active: false)).single.snapshot.packedUnits, 2);
+    expect(camera.captures, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

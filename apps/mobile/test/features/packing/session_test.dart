@@ -33,6 +33,12 @@ void main() {
 
   Future<void> frame() => session.frame(jpeg, DateTime.now());
 
+  Future<void> showLabel(String label) async {
+    mockOcr((_) async => boxes([label]));
+    await frame();
+    await frame();
+  }
+
   setUp(() async {
     root = await Directory.systemTemp.createTemp('packing_session');
     store = await PackingStore.open(
@@ -80,7 +86,9 @@ void main() {
     });
     final live = await ready.future;
     await live.manual('12', {1: 2});
-    live.markPacked(1);
+    mockOcr((_) async => boxes(['Cheeseburger']));
+    await live.frame(jpeg, DateTime.now());
+    await live.frame(jpeg, DateTime.now());
     live.finish();
     live.correct(live.checks.single.id, lineId: 1);
     await live.saved;
@@ -91,47 +99,63 @@ void main() {
   });
 
   test(
-    'each tap confirms one unit and complete lines cannot be overcounted',
+    'two exact reads count once and the final item verifies automatically',
     () async {
-      await session.manual('98', {1: 2, 2: 1});
-      session.markPacked(1);
+      await session.manual('98', {1: 1, 2: 1});
+      mockOcr((_) async => boxes(['Cheeseburger']));
+      final now = DateTime.now();
+      await session.frame(jpeg, now);
+      await session.frame(jpeg, now);
+      expect(session.lines.first.packed, 0);
+      await frame();
       expect(session.lines.first.packed, 1);
-      session.markPacked(1);
-      session.markPacked(1);
-      session.markPacked(99);
-      expect(session.lines.map((line) => line.packed), [2, 0]);
       expect((session.view as ChecklistView).caption, 'Cheeseburger added');
-      expect(cues, [Cue.added, Cue.added]);
-      session.markPacked(2);
+      await showLabel('Cheeseburger');
+      expect(
+        (session.view as ChecklistView).caption,
+        'Already packed · Cheeseburger',
+      );
+      expect(session.lines.map((line) => line.packed), [1, 0]);
+      expect(cues, [Cue.added]);
+      await showLabel('French fries');
       await session.saved;
       expect(session.view, isA<VerifiedView>());
-      expect(cues, [Cue.added, Cue.added, Cue.added, Cue.verified]);
+      expect(cues, [Cue.added, Cue.added, Cue.verified]);
+      expect(
+        (await store.orders(active: false)).single.snapshot.packedUnits,
+        2,
+      );
     },
   );
 
   test(
-    'local label hints require two matching frames and never count a drop',
+    'unrelated, conflicting, stale and receipt text cannot pack a unit',
     () async {
-      var rows = ['Cheeseburger'];
+      var rows = ['French fries'];
       mockOcr((_) async => boxes(rows));
       await session.manual('99', {1: 1});
-      String caption() => (session.view as ChecklistView).caption;
-      await frame();
-      expect(caption(), isNot(contains('Cheeseburger')));
-      await frame();
-      expect(caption(), 'Label matches Cheeseburger');
-      rows = [];
       await frame();
       await frame();
-      expect(caption(), isNot(contains('Cheeseburger')));
-      rows = ['French fries'];
+      expect(
+        (session.view as ChecklistView).caption,
+        'Not ordered · French fries',
+      );
+      for (final sample in [
+        ['Cheeseburger', 'French fries'],
+        ['1 x Cheeseburger'],
+        ['Cheeseburger', '1 шт. x 12000'],
+        ['Cheeseburger', 'Items: 1'],
+      ]) {
+        rows = sample;
+        await frame();
+        await frame();
+      }
+      rows = ['Cheeseburger'];
+      await session.frame(
+        jpeg,
+        DateTime.now().subtract(const Duration(seconds: 3)),
+      );
       await frame();
-      await frame();
-      expect(caption(), 'Not ordered · French fries');
-      rows = ['Cheeseburger', 'French fries'];
-      await frame();
-      await frame();
-      expect(caption(), isNot(contains('French fries')));
       expect(session.lines.single.packed, 0);
       expect(cues, isEmpty);
       expect(await store.orders(active: false), isEmpty);
@@ -148,51 +172,57 @@ void main() {
 
       rows = ['Coca-Cola'];
       await frame();
-      expect(caption(), 'Start packing');
+      expect(caption(), 'Show one item at a time');
       rows = ['COLA'];
       await frame();
-      expect(caption(), 'Label matches COCA COLA 0.5 PET');
+      expect(caption(), 'Show full label · COCA COLA 0.5 PET');
       expect(session.lines.single.packed, 0);
     },
   );
 
-  test(
-    'visual suggestions are independent of OCR and never credit a unit',
-    () async {
-      session.dispose();
-      await File('${root.path}/burger.jpg')
-          .writeAsBytes(img.encodeJpg(packagePhoto()));
-      await start();
-      await session.manual('150', {2: 1, 1: 1});
-      final sample = PackageImage.photo(packagePhoto());
-      Future<void> show() => session.packageFrame(sample, DateTime.now());
-      ChecklistView view() => session.view as ChecklistView;
-      final pending = Completer<Object?>();
-      mockOcr((_) => pending.future);
-      final reading = frame();
-      await show();
-      expect(view().suggestedLineId, isNull);
-      await show();
-      expect(view().caption, 'Looks like Cheeseburger');
-      expect(view().suggestedLineId, 2);
-      pending.complete([]);
-      await reading;
-      await session.packageFrame(
-        PackageImage.photo(img.Image(width: 72, height: 72)),
-        DateTime.now(),
-      );
-      expect(view().progress.packed, 0);
-      expect(cues, isEmpty);
-      session.markPacked(view().suggestedLineId!);
-      expect(view().suggestedLineId, isNull);
-      await show();
-      await show();
-      expect(view().caption, 'Already packed · Cheeseburger');
-      expect(view().suggestedLineId, isNull);
-      expect(view().progress.packed, 1);
-      expect(cues, [Cue.added]);
-    },
-  );
+  test('photo and OCR share one count until the package leaves view', () async {
+    session.dispose();
+    await File('${root.path}/burger.jpg')
+        .writeAsBytes(img.encodeJpg(packagePhoto()));
+    await start();
+    // Product 1 is on line 2.
+    await session.manual('150', {2: 1, 1: 2});
+    final sample = PackageImage.photo(packagePhoto());
+    final empty = PackageImage.photo(img.Image(width: 72, height: 72));
+    Future<void> show() => session.packageFrame(sample, DateTime.now());
+    final pending = Completer<Object?>();
+    mockOcr((_) => pending.future);
+    final reading = frame();
+    await show();
+    expect(session.lines.last.packed, 0);
+    await show();
+    expect(session.lines.map((line) => line.packed), [0, 1]);
+    pending.complete(boxes(['French fries']));
+    await reading;
+    await session.packageFrame(empty, DateTime.now());
+    await show();
+    await show();
+    await showLabel('Cheeseburger');
+    expect(session.lines.last.packed, 1);
+    expect(cues, [Cue.added]);
+
+    final later = DateTime.now().add(const Duration(seconds: 3));
+    await session.packageFrame(empty, later);
+    await session.packageFrame(
+      sample,
+      later.add(const Duration(milliseconds: 100)),
+    );
+    expect(session.lines.last.packed, 1);
+    await session.packageFrame(
+      sample,
+      later.add(const Duration(milliseconds: 200)),
+    );
+    expect(session.lines.last.packed, 2);
+    await showLabel('French fries');
+    await session.saved;
+    expect(session.view, isA<VerifiedView>());
+    expect(cues, [Cue.added, Cue.added, Cue.added, Cue.verified]);
+  });
 
   test('a late package match cannot carry over to an interrupted or different order', () async {
     session.dispose();
@@ -208,34 +238,50 @@ void main() {
     session.resume();
     await lateFrame;
     await show();
-    expect((session.view as ChecklistView).suggestedLineId, isNull);
+    expect(session.lines.single.packed, 0);
     await session.cancel();
     await session.manual('152', {2: 1});
     await show();
-    expect((session.view as ChecklistView).caption, 'Start packing');
+    expect((session.view as ChecklistView).caption, 'Show one item at a time');
     await show();
     expect(
       (session.view as ChecklistView).caption,
       'Not ordered · Cheeseburger',
     );
-    expect((session.view as ChecklistView).suggestedLineId, isNull);
+    expect(session.lines.single.packed, 0);
     expect(
       (await store.orders(active: true)).single.snapshot.orderNumber,
       '152',
     );
   });
 
-  test('a failed frame leaves Finish and manual checks available', () async {
+  test('review discards a pending match even if packing resumes', () async {
+    await session.manual('153', {1: 1});
+    mockOcr((_) async => boxes(['Cheeseburger']));
+    await frame();
+    final pending = Completer<Object?>();
+    mockOcr((_) => pending.future);
+    final reading = frame();
+    session.finish();
+    final check = session.checks.single;
+    session.correct(check.id);
+    pending.complete(boxes(['Cheeseburger']));
+    await reading;
+    await frame();
+    expect(session.lines.single.packed, 0);
+    await frame();
+    await session.saved;
+    expect(session.view, isA<VerifiedView>());
+  });
+
+  test('a failed frame leaves missing item review available', () async {
     await session.manual('100', {1: 1});
     mockOcr((_) async => throw PlatformException(code: 'recognition'));
     await frame();
-    expect(
-      session.problem,
-      'Could not read the label. Tap Retry or check items by hand',
-    );
+    expect(session.problem, 'Could not read the label. Tap Retry or Review');
     expect(session.canAnalyze, isFalse);
     session.finish();
-    session.markPacked(1);
+    await showLabel('Cheeseburger');
     expect(session.lines.single.packed, 0);
     expect(session.checks.single.message, 'Cheeseburger is missing');
     expect(cues, [Cue.warning]);
@@ -285,9 +331,10 @@ void main() {
     'a scanned list keeps its local number through verification and restart',
     () async {
       var reads = 0;
+      final receipt = ['???', '1 x Cheeseburger', 'French fries x?'];
       mockOcr((_) async {
         reads++;
-        return boxes(['???', '1 x Cheeseburger', 'French fries x?']);
+        return boxes(receipt);
       });
       await frame();
       expect(reads, 0);
@@ -304,7 +351,7 @@ void main() {
       expect(session.references.first.packagingJpeg, isNotEmpty);
       expect(session.references.last.packagingJpeg, isNull);
       expect(cues, isEmpty);
-      session.markPacked(1);
+      await showLabel('Cheeseburger');
       await session.saved;
       expect(session.view, isA<VerifiedView>());
       expect(session.canScan, isFalse);
@@ -319,6 +366,7 @@ void main() {
       expect(session.active, isFalse);
       expect(session.scanError, contains('already'));
       session.removed();
+      mockOcr((_) async => boxes(receipt));
       await session.scan(() async => jpeg);
       final next = (session.view as ChecklistView).orderNumber;
       expect(next, isNot(number));
@@ -337,13 +385,16 @@ void main() {
       String? warning() => (session.view as ChecklistView).receiptWarning;
       expect(warning(), '2 of 3 items read · Check receipt');
       expect(session.checks, isEmpty);
-      session.markPacked(1);
+      await showLabel('French fries');
       await session.saved;
       session.dispose();
       await start();
       expect(warning(), '2 of 3 items read · Check receipt');
       expect(session.lines.single.packed, 1);
-      session.markPacked(1);
+      await showLabel('French fries');
+      expect(session.lines.single.packed, 1);
+      session.finish();
+      session.correct(session.checks.single.id, lineId: 1);
       await session.saved;
       expect(session.view, isA<VerifiedView>());
       session.dispose();
@@ -353,7 +404,7 @@ void main() {
     },
   );
   test(
-    'off-catalog sizes remain distinct across manual confirmation and recovery',
+    'off-catalog sizes remain distinct across detection and recovery',
     () async {
       var rows = [
         '#1044',
@@ -366,29 +417,18 @@ void main() {
       rows = ['Fanta Grape 500 ml'];
       await frame();
       await frame();
-      expect(
-        (session.view as ChecklistView).caption,
-        isNot(contains('Label matches')),
-      );
+      expect(session.lines.map((e) => e.packed), [0, 0]);
       rows = ['Fanta Orange 500 ml'];
       await frame();
       await frame();
-      expect(
-        (session.view as ChecklistView).caption,
-        'Label matches Fanta Orange 0.5 L',
-      );
-      expect(session.lines.map((e) => e.packed), [0, 0]);
-      session.markPacked(1);
+      expect(session.lines.map((e) => e.packed), [1, 0]);
       await session.saved;
       session.dispose();
       await start();
       expect(session.lines.map((e) => e.packed), [1, 0]);
       expect((session.view as ChecklistView).caption, 'Order resumed');
       expect(cues, [Cue.added]);
-      session.finish();
-      final id = session.checks.single.id;
-      session.correct(id, lineId: 2);
-      session.correct(id, lineId: 2);
+      await showLabel('Fanta Orange 1 L');
       await session.saved;
       expect(session.view, isA<VerifiedView>());
     },
@@ -451,7 +491,7 @@ void main() {
 
   test('cancel drops the order and frees its number for a rescan', () async {
     await session.manual('7', {1: 2});
-    session.markPacked(1);
+    await showLabel('Cheeseburger');
     await session.cancel();
     expect(session.active, isFalse);
     expect(session.view, isA<ScanView>());
