@@ -33,7 +33,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   final _gate = ReceiptGate();
   Timer? _tick;
   PackingSession? _session;
-  bool _foreground = true, _dialog = false, _encoding = false;
+  bool _foreground = true, _dialog = false;
   bool? _packing;
   DateTime? _lastImage, _sample, _lastPackage;
 
@@ -108,57 +108,38 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _mode(enabled ? s.active : null);
   }
 
-  void _image(CameraImage image, CameraController camera) async {
+  void _image(CameraImage image, CameraController camera) {
     final s = _session!;
     if (!mounted || !s.running || _dialog || _packing != s.active) {
       return;
     }
     final now = _lastImage = DateTime.now();
-    // Run the encoder at 2 Hz. The cheaper color fallback can run at 10 Hz.
-    if (s.canMatchPackage &&
-        (_lastPackage == null ||
-            now.difference(_lastPackage!).inMilliseconds >=
-                (s.usingMobileClip ? 495 : 98))) {
-      _lastPackage = now;
-      unawaited(_matchPackage(s, image, camera, now));
+    if (s.active) {
+      // Only accepted frames advance the clock. While the encoder is busy,
+      // drop frames without copying them or scheduling a retry.
+      if (s.canMatchPackage &&
+          (_lastPackage == null ||
+              now.difference(_lastPackage!).inMilliseconds >= 98)) {
+        _lastPackage = now;
+        unawaited(_matchPackage(s, image, camera, now));
+      }
+      return;
     }
-    if (_sample != null &&
-        now.difference(_sample!).inMilliseconds < (s.active ? 495 : 245)) {
+    if (s.reading ||
+        (_sample != null && now.difference(_sample!).inMilliseconds < 245)) {
       return;
     }
     _sample = now;
-    if (!s.active) {
-      if (s.reading) return;
-      final detected = _gate.detected;
-      final state = _gate.sample(
-        cameraBuffer(image),
-        rotation: rotationFor(camera),
-      );
-      if (state == PaperState.absent) s.removed();
-      if (state == PaperState.steady && s.canScan) {
-        unawaited(s.scan(_receiptPhoto));
-      } else if (s.canScan && detected != _gate.detected) {
-        setState(() {});
-      }
-      return;
-    }
-    if (!s.canAnalyze || _encoding) return;
-    final token = s.generation;
-    _encoding = true;
-    try {
-      final jpeg = await compute(encodeFrame, (
-        cameraBuffer(image),
-        rotationFor(camera),
-      ));
-      if (mounted && token == s.generation && _foreground) {
-        unawaited(s.frame(jpeg, now));
-      }
-    } catch (_) {
-      if (mounted && token == s.generation) {
-        s.pause('Could not process camera pictures. Tap Retry');
-      }
-    } finally {
-      _encoding = false;
+    final detected = _gate.detected;
+    final state = _gate.sample(
+      cameraBuffer(image),
+      rotation: rotationFor(camera),
+    );
+    if (state == PaperState.absent) s.removed();
+    if (state == PaperState.steady && s.canScan) {
+      unawaited(s.scan(_receiptPhoto));
+    } else if (s.canScan && detected != _gate.detected) {
+      setState(() {});
     }
   }
 
@@ -278,10 +259,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
         error ??
         switch (view) {
           _ when s?.problem != null => 'Paused',
-          ChecklistView() =>
-            s?.usingMobileClip == true
-                ? 'MobileCLIP · Auto-count'
-                : 'Auto-count',
+          ChecklistView() => s!.packingStatus,
           _ => 'On-device OCR',
         };
     final close = IconButton(
@@ -703,7 +681,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                     const SizedBox(width: 8),
                     // Give the action pills a width so they can wrap when
                     // Retry is present on a narrow phone.
-                    Flexible(flex: 2, child: _buttons(actions)),
+                    Flexible(child: _buttons(actions)),
                   ],
                 ),
               ),

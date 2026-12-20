@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:packcheck/features/catalog/catalog.dart';
 import 'package:packcheck/features/catalog/package_registration.dart';
-import 'package:packcheck/features/packing/data/package_matcher.dart';
 
 import '../../support/package_photo.dart';
 
@@ -17,14 +16,22 @@ void main() {
       final preview = decodeUpright(registerPackagePhoto(img.encodeJpg(scene)));
       expect(preview.width, preview.height);
       expect(preview.width, lessThan(200));
-      final catalog = {7: PackageImage.photo(preview).reference()!};
-      expect(PackageImage.photo(packagePhoto()).match(catalog), 7);
-      expect(
-        PackageImage.photo(packagePhoto(blue: true)).match(catalog),
-        isNull,
+      expect(hasPackageDetail(preview), isTrue);
+      // The first reference view should include both the red wrapper
+      // and white print, with the tan counter outside the center 60%.
+      final view = img.copyCrop(
+        preview,
+        x: preview.width ~/ 5,
+        y: preview.height ~/ 5,
+        width: (preview.width * .6).round(),
+        height: (preview.height * .6).round(),
       );
-      img.fill(scene, color: img.ColorRgb8(235, 179, 100));
-      expect(PackageImage.photo(scene).match(catalog), isNull);
+      expect(
+        view.where((p) => p.r > 160 && p.g < 70).length,
+        greaterThan(view.width * view.height ~/ 4),
+      );
+      expect(view.where((p) => p.b > 210).length, greaterThan(100));
+      expect(view.where((p) => p.g > 150 && p.b < 130), isEmpty);
     }
   });
 

@@ -4,12 +4,9 @@ import 'package:flutter/foundation.dart';
 
 import '../../vision/data/local_ocr.dart';
 import '../../vision/data/local_receipt_reader.dart';
-import '../../vision/domain/receipt_parser.dart';
 import '../data/frame_buffer.dart';
 import '../data/mobile_clip_matcher.dart';
-import '../data/package_matcher.dart';
 import '../data/packing_store.dart';
-import '../domain/engine/label_matching.dart';
 import '../domain/engine/order.dart';
 import '../domain/engine/packing_engine.dart';
 import '../domain/engine/receipt.dart';
@@ -34,20 +31,29 @@ class PackingSession extends ChangeNotifier {
   String? reminder;
   int _generation = 0;
   int get generation => _generation;
-  Map<int, PackageSignature> _signatures = {};
+  final _photographed = <int>{};
   PackageTracker _packages = PackageTracker();
   CountedUnits _counted = CountedUnits();
-  bool _matching = false;
+
+  bool get _hasReference =>
+      _photographed.any((id) => _engine?.lineForProduct(id)?.complete == false);
+
   bool get canMatchPackage =>
       running &&
       active &&
-      !_matching &&
-      (!usingMobileClip || !mobileClip!.busy) &&
-      _signatures.isNotEmpty &&
-      checks.isEmpty;
-  bool _readingLabel = false;
-  VisibleLabel? _previousLabel;
-  String? _labelHint;
+      usingMobileClip &&
+      !mobileClip!.busy &&
+      checks.isEmpty &&
+      _hasReference;
+
+  String get packingStatus {
+    if (mobileClip != null && _hasReference) {
+      if (usingMobileClip) return 'MobileCLIP · Auto-count';
+      if (mobileClip!.busy) return 'Preparing MobileCLIP';
+    }
+    return 'Manual review';
+  }
+
   bool get active => _engine != null;
   bool get running =>
       ready &&
@@ -55,14 +61,12 @@ class PackingSession extends ChangeNotifier {
       storageError == null &&
       problem == null &&
       _success == null;
-  bool get canAnalyze => running && active && !_readingLabel && checks.isEmpty;
   bool get canScan => running && !active && !reading && !waitForRemoval;
   List<Discrepancy> get checks => _engine?.openDiscrepancies ?? [];
   List<OrderLine> get lines => _engine?.lines ?? [];
   OrderProgress? _success;
   Future<void> _writes = Future.value();
   Future<void> get saved => _writes;
-  DateTime? _lastFrame;
   DateTime? _pausedAt;
   Timer? _reset;
 
@@ -76,7 +80,7 @@ class PackingSession extends ChangeNotifier {
     }
     final product = catalog[_packages.visible];
     String? packageStatus;
-    if (product != null && _labelHint == null) {
+    if (product != null) {
       final line = e.lineForProduct(product.id);
       if (line == null) {
         // An OCR error can leave a real product as an off-catalog line.
@@ -87,7 +91,7 @@ class PackingSession extends ChangeNotifier {
       } else if (line.complete) {
         packageStatus = 'Already packed · ${product.label}';
       } else {
-        packageStatus = _clearView;
+        packageStatus = 'Keep item out of view for 2.5 s';
       }
     }
     return ChecklistView(
@@ -102,7 +106,13 @@ class PackingSession extends ChangeNotifier {
             packed: l.packed,
           ),
       ],
-      caption: _labelHint ?? packageStatus ?? caption,
+      caption:
+          packageStatus ??
+          (caption.isNotEmpty
+              ? caption
+              : usingMobileClip && _hasReference
+              ? 'Show one item at a time'
+              : 'Tap Review to confirm items'),
     );
   }
 
@@ -115,10 +125,9 @@ class PackingSession extends ChangeNotifier {
   Future<void> load() async {
     references = await store.references();
     catalog = {for (final r in references) r.product.id: r.product};
-    _signatures = {
-      for (final r in references)
-        if (r.signature != null) r.product.id: r.signature!,
-    };
+    for (final ref in references) {
+      if (ref.crops.isNotEmpty) _photographed.add(ref.product.id);
+    }
     _used.addAll(await store.used());
     final last = (await store.orders(active: true)).firstOrNull;
     if (last != null && !closed) {
@@ -136,7 +145,7 @@ class PackingSession extends ChangeNotifier {
     }
     if (closed) return;
     ready = true;
-    if (mobileClip != null && _signatures.isNotEmpty) {
+    if (mobileClip != null && _photographed.isNotEmpty) {
       unawaited(_prepareMobileClip());
     }
     notifyListeners();
@@ -144,10 +153,7 @@ class PackingSession extends ChangeNotifier {
 
   Future<void> _prepareMobileClip() async {
     await mobileClip!.prepare(store, references);
-    if (closed || !usingMobileClip) return;
-    // Require two hits from the same matcher, even across a mid-order switch.
-    _packages = PackageTracker();
-    notifyListeners();
+    if (!closed) notifyListeners();
   }
 
   void _save({bool start = false}) {
@@ -171,11 +177,6 @@ class PackingSession extends ChangeNotifier {
   void discardFrames() {
     _generation++;
     _packages = PackageTracker();
-    _matching = false;
-    _readingLabel = false;
-    _previousLabel = null;
-    _labelHint = null;
-    _lastFrame = null;
     reading = false;
   }
 
@@ -292,7 +293,7 @@ class PackingSession extends ChangeNotifier {
       catalog: catalog,
       startedAt: DateTime.now(),
     );
-    caption = 'Show one item at a time';
+    caption = '';
     _save(start: true);
     final token = generation;
     await saved;
@@ -300,100 +301,35 @@ class PackingSession extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> cameraPackage(FrameBuffer frame, int rotation, DateTime at) {
-    if (!usingMobileClip) {
-      return packageFrame(PackageImage.camera(frame), at);
-    }
-    return _observePackage(at, () async {
-      final hits = await mobileClip!.shortlist(frame, rotation);
-      if (!closed && !usingMobileClip) {
-        _packages = PackageTracker();
-        notifyListeners();
-      }
-      return MobileClipMatcher.suggestion(hits);
-    });
-  }
-
-  Future<void> packageFrame(PackageImage image, DateTime at) =>
-      _observePackage(at, () => compute(image.match, _signatures));
-
-  static const _clearView = 'Keep item out of view for 2.5 s';
-
-  /// Each matcher establishes its own streak. Both use the same line lock
-  /// so a change of matcher cannot count the same package twice.
-  bool _detect(int? lineId, DateTime at, {required bool stable}) {
-    final counted = _counted.observe(lineId, at);
-    if (!stable || lineId == null || counted) return false;
-    final effects = _engine!.markPacked(lineId, DateTime.now());
-    _apply(effects);
-    return effects.isNotEmpty;
-  }
-
-  Future<void> _observePackage(
+  Future<void> cameraPackage(
+    FrameBuffer frame,
+    int rotation,
     DateTime at,
-    Future<int?> Function() match,
   ) async {
     if (!canMatchPackage) return;
-    final tracker = _packages;
     final token = generation;
-    _matching = true;
-    try {
-      final id = await match();
-      if (tracker != _packages ||
-          checks.isNotEmpty ||
-          DateTime.now().difference(at) >= const Duration(milliseconds: 700)) {
-        return;
-      }
-      final previous = tracker.visible;
-      tracker.observe(id, at);
-      final line = id == null ? null : _engine!.lineForProduct(id);
-      if (_detect(line?.lineId, at, stable: id == tracker.visible)) return;
-      if (tracker.visible != previous) notifyListeners();
-    } finally {
-      if (generation == token) _matching = false;
+    final hits = await mobileClip!.shortlist(frame, rotation);
+    if (closed) return;
+    if (!usingMobileClip) {
+      // A failed encoder is unavailable for the rest of this session.
+      _packages = PackageTracker();
+      notifyListeners();
+      return;
     }
-  }
-
-  /// Require two fresh, consecutive reads of the same full label.
-  Future<void> frame(Uint8List jpeg, DateTime at) async {
-    if (!canAnalyze) return;
-    final token = generation;
-    _readingLabel = true;
-    try {
-      final rows = await readTextRows(jpeg);
-      const window = Duration(seconds: 2);
-      if (token != generation ||
-          !running ||
-          checks.isNotEmpty ||
-          DateTime.now().difference(at) >= window ||
-          (_lastFrame != null && !at.isAfter(_lastFrame!))) {
-        return;
-      }
-      final label = containsReceiptDetails(rows)
-          ? null
-          : matchVisibleLabel(rows, catalog.values, lines);
-      final stable =
-          label != null &&
-          label == _previousLabel &&
-          at.difference(_lastFrame!) < window;
-      _previousLabel = label;
-      _lastFrame = at;
-      if (_detect(label?.lineId, at, stable: stable)) return;
-      final hint = !stable
-          ? null
-          : label.lineId == null
-          ? label.caption
-          : _clearView;
-      if (hint != _labelHint) {
-        _labelHint = hint;
-        notifyListeners();
-      }
-    } on OcrFailure {
-      if (token == generation) {
-        pause('Could not read the label. Tap Retry or Review');
-      }
-    } finally {
-      if (token == generation) _readingLabel = false;
+    if (token != generation ||
+        !canMatchPackage ||
+        DateTime.now().difference(at) >= PackageTracker.freshness) {
+      return;
+    }
+    final id = MobileClipMatcher.suggestion(hits);
+    final previous = _packages.visible;
+    _packages.observe(id, at);
+    final line = id == null ? null : _engine!.lineForProduct(id);
+    final counted = _counted.observe(line?.lineId, at);
+    if (!counted && line != null && !line.complete && id == _packages.visible) {
+      _apply(_engine!.markPacked(line.lineId, DateTime.now()));
+    } else if (_packages.visible != previous) {
+      notifyListeners();
     }
   }
 
@@ -463,8 +399,6 @@ class PackingSession extends ChangeNotifier {
     for (final effect in effects) {
       switch (effect) {
         case ItemAdded(:final line):
-          // Ignore work captured before this count, including the other
-          // matcher still processing the same camera frame.
           discardFrames();
           if (!line.complete) _counted.lock(line.lineId, DateTime.now());
           reminder = null;
