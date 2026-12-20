@@ -84,60 +84,99 @@ Uint8List encodeFrame((FrameBuffer, int) input) {
 
 enum PaperState { moving, absent, steady }
 
-/// Cheap local trigger. Samples the part of the frame inside the on-screen
-/// guide. Require light paper with several rows of dark print, then
-/// compare successive luminance grids. Receipt validity is checked separately.
+/// Look for print inside the guide before taking a full-resolution photo.
+/// Only the receipt reader can decide whether the print is an order.
 class ReceiptGate {
+  static const _captureAt = 3, _retryAt = _captureAt + 8;
+
   /// The guide as fractions of the camera frame. The default is the middle
   /// 32% by 80%; the scan screen sets it to match what it draws.
   Rect region = const Rect.fromLTRB(.34, .1, .66, .9);
 
-  Uint8List? _last;
+  ({Int32List blocks, Offset ink})? _reference;
+  (Rect, int)? _geometry;
   int _stable = 0, _empty = 0;
-  PaperState sample(FrameBuffer frame) {
-    const w = 64, h = 96;
-    final values = Uint8List(w * h);
-    final blockChanges = Int32List(w * h ~/ 16);
+  bool get detected => _stable > 0 && _stable < _captureAt;
+
+  void reset() {
+    _reference = null;
+    _stable = _empty = 0;
+  }
+
+  PaperState sample(FrameBuffer frame, {int rotation = 0}) {
+    final r = region;
+    if (_geometry != (r, rotation)) {
+      reset();
+      _geometry = (r, rotation);
+    }
+    // Sample fine enough to see a single item line. Compare 8x8 block
+    // sums for motion so a slight shake doesn't swap ink and paper.
+    const w = 128, h = 192;
+    final blocks = Int32List(w * h ~/ 64);
     final p = frame.planes.first;
     final bgra = frame.format == FrameFormat.bgra8888;
-    final r = region;
-    var bright = 0, printed = 0, difference = 0;
+    // The guide is upright. Android's buffer can still be sensor-oriented.
+    final sideways = rotation == 90 || rotation == 270;
+    final width = sideways ? frame.height : frame.width;
+    final height = sideways ? frame.width : frame.height;
+    var plain = 0, printed = 0, inkX = 0, inkY = 0, inkCount = 0;
     for (int y = 0; y < h; y++) {
-      final row =
-          ((r.top + r.height * y / h) * frame.height).floor() * p.bytesPerRow;
-      var changes = 0;
+      final row = ((r.top + r.height * (y + .5) / h) * height).floor();
+      var strokes = 0, strokeX = 0, previous = 0;
       for (int x = 0; x < w; x++) {
-        final col = ((r.left + r.width * x / w) * frame.width).floor();
-        final v = p.bytes[row + (bgra ? 4 * col + 1 : col)];
-        final i = y * w + x;
-        values[i] = v;
-        if (v > 160) bright++;
-        if (x > 0 && (values[i - 1] - v).abs() > 52) changes++;
-        if (_last != null) {
-          final delta = v - _last![i];
-          difference += delta.abs();
-          blockChanges[(y ~/ 4) * (w ~/ 4) + x ~/ 4] += delta;
+        final col = ((r.left + r.width * (x + .5) / w) * width).floor();
+        final (u, v) = switch (rotation) {
+          90 => (row, frame.height - 1 - col),
+          180 => (frame.width - 1 - col, frame.height - 1 - row),
+          270 => (frame.width - 1 - row, col),
+          _ => (col, row),
+        };
+        final value = p.bytes[v * p.bytesPerRow + (bgra ? 4 * u + 1 : u)];
+        blocks[(y ~/ 8) * (w ~/ 8) + x ~/ 8] += value;
+        // Look for both smooth paper and dark strokes against the local
+        // paper tone. A textured counter can have plenty of edges alone.
+        if (value >= 100 && (previous - value).abs() < 15) plain++;
+        if (previous >= 100 && previous - value >= 30) {
+          strokes++;
+          strokeX += x;
         }
+        previous = value;
       }
-      if (changes >= 4) printed++;
+      if (strokes >= 3) {
+        printed++;
+        inkCount += strokes;
+        inkX += strokeX;
+        inkY += y * strokes;
+      }
     }
-    final paper = bright > w * h * .35 && printed >= 5;
-    // On a dense ticket even a slight tremor swaps ink and paper at
-    // many samples. Compare 4x4 block sums in that case, keeping the
-    // stricter pixel check for sparsely printed or darker scenes.
-    if (bright > w * h * .65 && printed >= h ~/ 4) {
-      difference = blockChanges.fold<int>(0, (sum, delta) => sum + delta.abs());
-    }
-    _stable = paper && _last != null && difference < w * h * 12
-        ? _stable + 1
-        : 0;
-    _empty = paper ? 0 : _empty + 1;
-    _last = values;
-    if (_empty >= 3) return PaperState.absent;
-    if (_stable >= 3) {
+    if (plain < w * h ~/ 6 || printed < 2) {
+      _reference = null;
       _stable = 0;
-      return PaperState.steady;
+      return ++_empty >= 3 ? PaperState.absent : PaperState.moving;
     }
+    _empty = 0;
+    // Moving one line across otherwise blank paper barely affects the
+    // average brightness. Track the center of the print as well.
+    final ink = Offset(inkX / inkCount / w, inkY / inkCount / h);
+    final reference = _reference;
+    var difference = 0;
+    if (reference != null) {
+      for (var i = 0; i < blocks.length; i++) {
+        difference += (blocks[i] - reference.blocks[i]).abs();
+      }
+    }
+    if (reference == null ||
+        difference >= w * h * 12 ||
+        (ink - reference.ink).distance > .1) {
+      _reference = (blocks: blocks, ink: ink);
+      _stable = 0;
+      return PaperState.moving;
+    }
+    _stable++;
+    // At four samples per second, capture after 750 ms. If OCR couldn't
+    // use that shot, retry once after another two seconds of steady paper.
+    // Further attempts need movement so a stationary background stays idle.
+    if (_stable == _captureAt || _stable == _retryAt) return PaperState.steady;
     return PaperState.moving;
   }
 }
