@@ -149,6 +149,46 @@ void main() {
     }
   }
 
+  test(
+    'only a qualifying first hit speeds up the next camera sample',
+    () async {
+      session.dispose();
+      final detector = _ScriptedDetector();
+      final matcher = _Matcher()..id = null;
+      await start(detector: detector, matcher: matcher);
+      await session.manual('timing', {1: 1});
+
+      bool due(int ms) =>
+          session.shouldSamplePackage(at.add(Duration(milliseconds: ms)), at);
+      expect(session.shouldSamplePackage(at, null), isTrue);
+      await session.analyze(buffer, 0, at);
+      expect(due(63), isFalse);
+      expect(due(64), isTrue);
+
+      matcher.id = 1;
+      at = at.add(const Duration(milliseconds: 64));
+      await session.analyze(buffer, 0, at);
+      expect(due(0), isFalse);
+      expect(due(33), isTrue);
+      expect(detector.calls, isEmpty);
+
+      // An interrupted hit cannot speed up or confirm the next attempt.
+      session.discardFrames();
+      expect(due(33), isFalse);
+      at = at.add(const Duration(milliseconds: 64));
+      await session.analyze(buffer, 0, at);
+      expect(detector.calls, isEmpty);
+      expect(due(33), isTrue);
+
+      at = at.add(const Duration(milliseconds: 33));
+      await session.analyze(buffer, 0, at);
+      expect(detector.calls, [at]);
+      expect(session.lines.single.packed, 0);
+      expect(due(97), isFalse);
+      expect(due(98), isTrue);
+    },
+  );
+
   test('only a confirmed MobileCLIP match starts a bag check', () async {
     session.dispose();
     final detector = _ScriptedDetector();

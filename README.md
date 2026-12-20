@@ -163,7 +163,7 @@ Assign logistics before recording. The clips depend on real packaging in the fir
 ### How it works
 
 1. The research build prepares MobileCLIP in the background. Only **MobileCLIP · Auto-count** enables automatic counting. **Review** works during preparation, after a model failure and in ordinary builds.
-2. At up to ten samples per second, MobileCLIP compares the center square against all available catalog photos. The phone drops frames while inference is busy. A clear winner in two fresh frames less than 700 ms apart identifies a package.
+2. MobileCLIP compares the center square against all available catalog photos about 15 times per second. After a clear first match, it checks the next available frame. Two matching frames less than 700 ms apart identify the package.
 3. After a stable recognition, [YOLOE-26n-Seg](apps/mobile/README.md#offline-bag-entry-prototype) checks for a wide paper bag and locates the hand. One tracker follows the matched colors down to the front fold and checks for release. YOLOE stops when the transfer ends or needs review.
 4. Keep one package in hand at a time. Leave at least 2.5 seconds of clear camera observations between identical units. Use **Review** if the opening, hand or package is hidden.
 
@@ -177,7 +177,7 @@ The live scanner and simulated camera tests share the Dart engine.
 
 | Rule | Evidence or action |
 |---|---|
-| Sampling | Target 8–10 frames per second, skipping frames while the detector is busy. |
+| Sampling | Aim for 15 frames per second during search and 10 during bag tracking. Skip frames while inference is busy. |
 | Packed | Track a held package toward the opening. Require progressive occlusion at the front rim, visible hand withdrawal and stable evidence of the package inside after release. |
 | Wrong or extra | Warn on identified approach. Pause until the packer confirms **Put back or removed**. |
 | Removed | Before verification, use **Review → Remove a packed item → Remove one**. The camera stops following each item after release. |
@@ -229,7 +229,7 @@ The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-
 
 During packing, the encoder compares the center of the frame with the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. It ranks products by their closest view and keeps the top three distinct products. A clear winner across two recent frames identifies a package for entry tracking. Open checks still block verification. See the [evaluation plan](docs/mobile-plan.md#7-on-device-catalog-matching).
 
-The [iPhone 17 profile results](docs/benchmarks/mobileclip-iphone-2026-12-20.md) measure recognition on generated frames before the bag check was added. The [short demo check](apps/mobile/README.md#profile-package-counting) now times recognition and a simulated deposit separately.
+The [iPhone 17 recognition benchmark](docs/benchmarks/mobileclip-recognition-2026-12-20.md) times the product caption and simulated count separately. The [earlier measurements](docs/benchmarks/mobileclip-iphone-2026-12-20.md) predate the bag check.
 
 #### Catalog augmentation benchmark
 

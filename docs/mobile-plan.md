@@ -45,7 +45,7 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 ### Live packages and recovery
 
 - Use **Review** for all items in ordinary builds. In research builds, show **Preparing MobileCLIP** while indexing and warming up, **MobileCLIP · Auto-count** when eligible, and **Manual review** if initialization or inference fails or no remaining line has a usable photo.
-- Process the first fresh camera frame at least 98 ms after the previous sample when the encoder is free. Compare the central 60% square against all photographed products. Both matches must be fresh and less than 700 ms apart. Require a cosine score of at least 0.71 and a lead of at least 0.06.
+- Search with a 64 ms minimum interval, skipping frames while the encoder is busy. Compare the central 60% square against all photographed products. When a product has a cosine score of at least 0.71 and a lead of at least 0.06, check the next available frame immediately. Require two fresh qualifying matches less than 700 ms apart. Keep the 98 ms minimum interval during bag tracking.
 - A stable match starts the [offline detector](../apps/mobile/README.md#offline-bag-entry-prototype) on that capture. YOLOE checks the bag and hand only during the transfer. One tracker follows the recognized crop behind the front fold. A confirmed release advances the line, including hidden lines. Identical units require at least 2.5 seconds of clear camera observations and a new transfer.
 - Stop tracking after release. Confirm wrong or extra items after putting them back. Reverse a count before verification with **Review → Remove a packed item → Remove one**.
 - Save counts and open checks locally. Discard stale results after interruptions, corrections and order changes. **Review** remains available for missed items and camera failures. Check the bag after a long interruption.
@@ -124,7 +124,7 @@ The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-resear
 
 ### Compare against the live path
 
-- **Mobile** encodes the center crop at up to ten frames per second. Score each product by its highest cosine similarity across views. Log the top three distinct product IDs, scores and lead over second place against the frame sequence number. Never filter by the order.
+- **Mobile** searches at about 15 frames per second. Score each product by its highest cosine similarity across views. Log the top three distinct product IDs, scores and lead over second place against the frame sequence number. Never filter by the order.
 - **AI** labels the [packing clips](../README.md#the-clip-set) independently of the matcher. Compare the original alone, five zoom views, the current nine views and all 21 views on identical pickups. Keep unseen products, empty hands, covered sizes and withdrawals in the evaluation.
 - The **Dart engine** continues to make all packing decisions. Preserve the [manual fallback](../README.md#off-catalog-items-p0) for unknowns. A local shortlist cannot establish that a pickup crossed the bag opening.
 

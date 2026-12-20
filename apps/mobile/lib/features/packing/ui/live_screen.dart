@@ -115,9 +115,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     }
     final now = _lastImage = DateTime.now();
     if (s.active) {
-      if (s.canDetect &&
-          (_lastPackage == null ||
-              now.difference(_lastPackage!).inMilliseconds >= 98)) {
+      if (s.shouldSamplePackage(now, _lastPackage)) {
         _lastPackage = now;
         unawaited(s.analyze(cameraBuffer(image), rotationFor(camera), now));
       }

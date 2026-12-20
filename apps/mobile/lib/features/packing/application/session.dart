@@ -316,6 +316,20 @@ class PackingSession extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Search at about 15 fps on a 30 fps stream. A qualifying crop gets
+  /// the next available frame for confirmation. Keep bag tracking at 10 fps.
+  bool shouldSamplePackage(DateTime now, DateTime? lastSample) {
+    if (!canDetect) return false;
+    if (lastSample == null) return true;
+    if (!now.isAfter(lastSample)) return false;
+    final elapsed = now.difference(lastSample);
+    if (_engine!.hasPendingCheck) {
+      return elapsed >= const Duration(milliseconds: 98);
+    }
+    return _lastCrop?.at == lastSample ||
+        elapsed >= const Duration(milliseconds: 64);
+  }
+
   /// Match first. Only a stable recognition or an active deposit warrants
   /// full-frame inference. Skip incoming frames instead of queuing old ones.
   Future<void> analyze(
