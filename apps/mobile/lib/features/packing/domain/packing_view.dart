@@ -3,8 +3,7 @@ import 'package:flutter/foundation.dart';
 /// Everything the packing screen can show, one class per screen in
 /// the packing design (`PackCheck-Demo.pdf`).
 ///
-/// The UI renders these and nothing else. Fake mode replays a scripted demo
-/// (`demoPackingScript`). Live mode derives the checklist from the local packing engine.
+/// The session derives the checklist from the local packing engine.
 @immutable
 sealed class PackingView {
   const PackingView();

@@ -45,6 +45,10 @@ void main() {
 
     expect(find.text('PackCheck'), findsOneWidget);
     expect(find.text('Start packing'), findsOneWidget);
+    expect(find.text('Restaurant & menu'), findsOneWidget);
+    expect(find.text('Order history'), findsOneWidget);
+    expect(find.text('Replay packing photos'), findsNothing);
+    expect(find.text('Say item names'), findsNothing);
     expect(
       find.text(
         'Receipts, menus and package labels are read on this device. Confirm each item as you pack.',

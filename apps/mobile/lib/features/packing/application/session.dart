@@ -16,10 +16,9 @@ import '../domain/packing_view.dart';
 enum Cue { warning, added, verified }
 
 class PackingSession extends ChangeNotifier {
-  PackingSession(this.store, this.feedback, {this.replay = false});
+  PackingSession(this.store, this.feedback);
   final PackingStore store;
   final ValueChanged<Cue> feedback;
-  final bool replay;
   final _used = <String>{};
   List<CatalogReference> references = [];
   Map<int, CatalogProduct> catalog = {};
@@ -117,19 +116,17 @@ class PackingSession extends ChangeNotifier {
       for (final r in references)
         if (r.signature != null) r.product.id: r.signature!,
     };
-    if (!replay) {
-      _used.addAll(await store.used());
-      final last = (await store.orders(active: true)).firstOrNull;
-      if (last != null && !closed) {
-        final now = DateTime.now();
-        _engine = PackingEngine(
-          snapshot: last.snapshot,
-          catalog: catalog,
-          startedAt: now,
-        )..recover(last.updated, now, uncertain: last.uncertain);
-        caption = 'Order resumed';
-        _save();
-      }
+    _used.addAll(await store.used());
+    final last = (await store.orders(active: true)).firstOrNull;
+    if (last != null && !closed) {
+      final now = DateTime.now();
+      _engine = PackingEngine(
+        snapshot: last.snapshot,
+        catalog: catalog,
+        startedAt: now,
+      )..recover(last.updated, now, uncertain: last.uncertain);
+      caption = 'Order resumed';
+      _save();
     }
     if (closed) return;
     ready = true;
@@ -140,7 +137,6 @@ class PackingSession extends ChangeNotifier {
     final e = _engine!;
     final snapshot = e.snapshot;
     final uncertain = e.needsRecoveryCheck;
-    if (replay) return;
     _writes = _writes.then((_) async {
       if (storageError != null) return;
       try {
@@ -367,21 +363,17 @@ class PackingSession extends ChangeNotifier {
     scanError = null;
     waitForRemoval = true;
     notifyListeners();
-    if (replay) {
-      _used.remove(number);
-    } else {
-      _writes = _writes.then((_) async {
-        if (storageError != null) return;
-        try {
-          await store.cancel(number);
-          _used.remove(number);
-        } catch (_) {
-          storageError =
-              'Could not cancel the order. Reopen packing to recover it.';
-          if (!closed) notifyListeners();
-        }
-      });
-    }
+    _writes = _writes.then((_) async {
+      if (storageError != null) return;
+      try {
+        await store.cancel(number);
+        _used.remove(number);
+      } catch (_) {
+        storageError =
+            'Could not cancel the order. Reopen packing to recover it.';
+        if (!closed) notifyListeners();
+      }
+    });
     await saved;
   }
 
@@ -448,12 +440,10 @@ class PackingSession extends ChangeNotifier {
     if (closed || storageError != null) return;
     feedback(Cue.verified);
     notifyListeners();
-    if (!replay) {
-      _reset = Timer(const Duration(seconds: 3), () {
-        _success = null;
-        notifyListeners();
-      });
-    }
+    _reset = Timer(const Duration(seconds: 3), () {
+      _success = null;
+      notifyListeners();
+    });
   }
 
   @override
