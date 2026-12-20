@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -5,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../packing/application/providers.dart';
 import '../packing/data/packing_store.dart';
 import '../vision/data/local_ocr.dart';
 import 'add_product_dialog.dart';
@@ -111,7 +113,11 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
         'Remove duplicate names with the same variant.',
       );
     }
+    final index = ref.read(mobileClipIndexProvider);
     await _store!.saveCatalog(_name.text, _items, pending: _pending);
+    unawaited(
+      index?.cachePhotos(_store!, [for (final p in _pending.keys) p.crop]),
+    );
     if (mounted) Navigator.pop(context);
   });
 

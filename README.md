@@ -221,7 +221,7 @@ With caching disabled for all requests, the same token counts would cost about $
 
 ### On-device catalog matching
 
-The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package matching. It stores five embeddings per catalog photo on the phone, one for the original center crop and four for zoom variations. The standard build uses color and edge matching.
+The [noncommercial research build](apps/mobile/README.md#mobileclip-s0-research-build) uses MobileCLIP-S0 for live package matching. After a catalog save, the phone builds nine embeddings per new photo in the background from the center crop, four zoom levels and four rotations. The standard build uses color and edge matching.
 
 During packing, the encoder compares the center of the frame with the merchant's **entire catalog** so an unexpected Sprite can still surface on a Coca-Cola order. It ranks products by their closest view and keeps the top three distinct products. A clear winner across two recent frames identifies a package for entry tracking. Open checks still block verification. See the [evaluation plan](docs/mobile-plan.md#7-on-device-catalog-matching).
 
@@ -299,19 +299,22 @@ Cropping product photos out of the menu images is P1. Until then the app shows p
 
 These are design targets. The app counts confirmed deposits and verifies complete orders when no checks remain.
 
-Packing also turns to portrait. The camera sits above the remaining list, and alerts show the picture above the words.
+The camera fills the screen in both orientations. The checklist overlays the lower left corner in landscape and spans the bottom in portrait.
 
 ```text
 ┌────────────────────────────────────────────────────┐
-│ ORDER #1042        ██░░░░░░░░░░          1/5 ITEMS │
-├─────────────────────────┬──────────────────────────┤
-│                         │ REMAINING                │
-│                         │                          │
-│     LIVE CAMERA         │ 🍟 French fries     0/1  │
-│                         │    Chicken nuggets  0/1  │
-│                         │    +2 more               │
-├─────────────────────────┴──────────────────────────┤
-│ ✅ Cheeseburger added                              │
+│ ×   Auto-count                      Cancel  Review │
+│                                                    │
+│                    LIVE CAMERA                     │
+│ ┌────────────────────────────┐                     │
+│ │ Order #1042     1/5 packed │                     │
+│ │ ████░░░░░░░░░░░░░░░░░░░░░░ │                     │
+│ │ French fries           0/1 │                     │
+│ │ Chicken nuggets        0/1 │                     │
+│ │ Apple pie              0/1 │                     │
+│ │ +1 more                    │                     │
+│ │ Cheeseburger added         │                     │
+│ └────────────────────────────┘                     │
 └────────────────────────────────────────────────────┘
 ```
 

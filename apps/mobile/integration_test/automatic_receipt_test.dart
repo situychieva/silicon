@@ -179,11 +179,11 @@ void main() {
       camera.frames.add(frame);
       await tester.pump(const Duration(milliseconds: 260));
       detected |= find.text('Receipt detected').evaluate().isNotEmpty;
-      if (find.byType(ChecklistScreen).evaluate().isNotEmpty) break;
+      if (find.byType(ChecklistOverlay).evaluate().isNotEmpty) break;
     }
     expect(detected, isTrue);
     expect(camera.captures, 1);
-    expect(find.byType(ChecklistScreen), findsOneWidget);
+    expect(find.byType(ChecklistOverlay), findsOneWidget);
     expect(find.text('Apple pie'), findsOneWidget);
     expect(find.text('0/2 packed'), findsOneWidget);
     final saved = (await store.orders(active: true)).single.snapshot;

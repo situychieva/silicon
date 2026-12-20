@@ -37,10 +37,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
   bool? _packing;
   DateTime? _lastImage, _sample, _lastPackage;
 
-  /// Packing shows the camera full screen with the checklist over it,
-  /// rather than side by side.
-  bool _fullCamera = false;
-
   @override
   void initState() {
     super.initState();
@@ -226,10 +222,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     setState(() => _dialog = false);
-    if (confirmed == true) {
-      _fullCamera = false;
-      await s.cancel();
-    }
+    if (confirmed == true) await s.cancel();
   }
 
   Future<Uint8List> _receiptPhoto() async {
@@ -262,6 +255,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
       },
       icon: const Icon(Icons.close),
     );
+    final checks = s?.checks ?? const <Discrepancy>[];
     final actions = <Widget>[
       if (s != null && s.ready && error == null) ...[
         if (s.problem != null)
@@ -280,21 +274,13 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
               style: TextStyle(color: PackColors.scanFrame),
             ),
           ),
-        if (view is ChecklistView && s.checks.isEmpty)
-          IconButton(
-            key: const Key('toggle-full-camera'),
-            tooltip: _fullCamera ? 'Split view' : 'Full camera',
-            color: PackColors.scanFrame,
-            onPressed: () => setState(() => _fullCamera = !_fullCamera),
-            icon: Icon(_fullCamera ? Icons.fullscreen_exit : Icons.fullscreen),
-          ),
         if (view is ChecklistView)
           TextButton(
             key: const Key('cancel-order'),
             onPressed: () => _cancel(s, view.orderNumber),
             child: const Text('Cancel', style: TextStyle(color: Colors.white)),
           ),
-        if (view is ChecklistView && s.checks.isEmpty)
+        if (view is ChecklistView && checks.isEmpty)
           TextButton(
             onPressed: s.finish,
             child: const Text(
@@ -311,11 +297,7 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     final banner = error == null && view is ChecklistView && s?.problem != null
         ? '${s!.problem!}.'
         : null;
-    if (_fullCamera &&
-        error == null &&
-        view is ChecklistView &&
-        s != null &&
-        s.checks.isEmpty) {
+    if (error == null && view is ChecklistView && s != null && checks.isEmpty) {
       return _fullCameraScreen(s, view, close, status, actions, banner);
     }
     final topBar = LayoutBuilder(
@@ -360,47 +342,15 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
                   if (view is VerifiedView) {
                     return StatusScreen.verified(view, scale: scale);
                   }
-                  if (view is ChecklistView && s != null) {
-                    final checks = s.checks;
-                    if (checks.isNotEmpty) {
-                      final urgent = checks.where(
-                        (d) =>
-                            d.kind == DiscrepancyKind.wrong ||
-                            d.kind == DiscrepancyKind.extra,
-                      );
-                      return _Check(
-                        session: s,
-                        check: urgent.firstOrNull ?? checks.first,
-                      );
-                    }
-                    final refs = {
-                      for (final r in s.references)
-                        r.product.id: r.packagingJpeg,
-                    };
-                    return ChecklistScreen(
-                      view: view,
-                      scale: scale,
-                      onShowAll: () => _showRemaining(s),
-                      photos: {
-                        for (final l in s.lines)
-                          l.lineId: refs[l.productId] == null
-                              ? const Icon(Icons.inventory_2_outlined)
-                              : Image.memory(
-                                  refs[l.productId]!,
-                                  fit: BoxFit.contain,
-                                ),
-                      },
-                      preview: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          _preview(),
-                          if (s.reminder != null)
-                            Align(
-                              alignment: Alignment.bottomCenter,
-                              child: _Reminder(s.reminder!),
-                            ),
-                        ],
-                      ),
+                  if (s != null && checks.isNotEmpty) {
+                    final urgent = checks.where(
+                      (d) =>
+                          d.kind == DiscrepancyKind.wrong ||
+                          d.kind == DiscrepancyKind.extra,
+                    );
+                    return _Check(
+                      session: s,
+                      check: urgent.firstOrNull ?? checks.first,
                     );
                   }
                   return const SizedBox.shrink();
@@ -408,27 +358,6 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _preview() {
-    return ColoredBox(
-      color: Colors.black,
-      child: Center(
-        child: ValueListenableBuilder(
-          valueListenable: _camera.camera,
-          builder: (context, c, _) {
-            if (c == null) return const _NoCamera();
-            return ValueListenableBuilder(
-              valueListenable: c,
-              builder: (context, value, _) => AspectRatio(
-                aspectRatio: shownAspect(value),
-                child: CameraPreview(c),
-              ),
-            );
-          },
         ),
       ),
     );
@@ -673,9 +602,17 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
           final portrait = isPortrait(screen);
           final scale = packScaleFor(screen);
           final reminder = s.reminder;
+          final refs = {
+            for (final r in s.references) r.product.id: r.packagingJpeg,
+          };
           final checklist = ChecklistOverlay(
             view: view,
             scale: scale,
+            photos: {
+              for (final line in s.lines)
+                if (refs[line.productId] case final jpeg?)
+                  line.lineId: Image.memory(jpeg, fit: BoxFit.contain),
+            },
             // If three rows fit without a "more" button, keep all three.
             maxLines:
                 !portrait &&

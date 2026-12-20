@@ -114,7 +114,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 ## 7. On-device catalog matching
 
-The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) runs in the packing screen. It indexes five zoom views per registered angle when packing opens and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames identifies the package for bag entry verification.
+The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) indexes nine views per new photo after catalog save, using the center crop, four zooms and four rotations. When packing opens, it fills gaps in the cache and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames identifies the package for bag entry verification.
 
 ### Further index experiments
 
@@ -125,7 +125,7 @@ The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-resear
 ### Compare against the live path
 
 - **Mobile** crops each item in hand and runs one encoding per crop at the planned two analyzed frames per second. Score each product by its highest cosine similarity across views. Log the top three distinct product IDs, scores and lead over second place against the frame sequence number. Never filter by the order.
-- **AI** labels the [packing clips](../README.md#the-clip-set) independently of the matcher. Compare the original photo, four zoom variations and all 20 variations on identical pickups. Separately test whether reading visible label text resolves close variants. Keep unseen products, empty hands, covered sizes and withdrawals in the evaluation.
+- **AI** labels the [packing clips](../README.md#the-clip-set) independently of the matcher. Compare the original alone, five zoom views, the current nine views and all 21 views on identical pickups. Separately test whether reading visible label text resolves close variants. Keep unseen products, empty hands, covered sizes and withdrawals in the evaluation.
 - The **Dart engine** continues to make all packing decisions. Preserve the [two-frame checks and manual fallback](../README.md#off-catalog-items-p0) for unknowns. A local shortlist cannot establish that a pickup crossed the bag opening.
 
 ### Before using predictions in live decisions

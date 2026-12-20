@@ -7,7 +7,6 @@ import 'package:packcheck/features/packing/application/session.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:packcheck/features/packing/domain/engine/packing_engine.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
-import 'package:packcheck/features/packing/ui/bag_camera.dart';
 import 'package:packcheck/features/packing/ui/checklist_screen.dart';
 import 'package:packcheck/features/packing/ui/live_screen.dart';
 import 'package:packcheck/features/packing/ui/packing_parts.dart';
@@ -44,7 +43,13 @@ Future<void> _pumpView(WidgetTester tester, PackingView view) async {
           builder: (context, constraints) {
             final scale = packScaleFor(constraints.biggest);
             return switch (view) {
-              ChecklistView() => ChecklistScreen(view: view, scale: scale),
+              ChecklistView() => Align(
+                alignment: Alignment.bottomLeft,
+                child: SizedBox(
+                  width: 380 * scale,
+                  child: ChecklistOverlay(view: view, scale: scale),
+                ),
+              ),
               AlertView() => StatusScreen.alert(view, scale: scale),
               _ => throw UnimplementedError('${view.runtimeType}'),
             };
@@ -184,50 +189,22 @@ void main() {
     expect(g.inFrame.bottom, lessThan(700 / 852));
   });
 
-  testWidgets('counts and captions are read-only in both camera layouts', (
-    tester,
-  ) async {
+  testWidgets('checklist counts and captions are read-only', (tester) async {
     _useLandscapePhone(tester);
     final view = ChecklistView(
       orderNumber: '141',
       lines: [_line(1, 'Burger', expected: 2, packed: 1)],
       caption: 'Burger added',
     );
-    for (final screen in [
-      ChecklistScreen(view: view, scale: 1),
-      ChecklistOverlay(view: view, scale: 1),
-    ]) {
-      await tester.pumpWidget(MaterialApp(home: Scaffold(body: screen)));
-      expect(find.text('Burger added'), findsOneWidget);
-      expect(find.text('1/2'), findsOneWidget);
-      expect(find.byIcon(Icons.add_task), findsNothing);
-      expect(find.byType(InkWell), findsNothing);
-    }
+    await _pumpView(tester, view);
+    expect(find.text('Burger added'), findsOneWidget);
+    expect(find.text('1/2'), findsOneWidget);
+    expect(find.byIcon(Icons.add_task), findsNothing);
+    expect(find.byType(InkWell), findsNothing);
   });
 
-  testWidgets('portrait stacks the camera above the remaining items', (
-    tester,
-  ) async {
+  testWidgets('portrait shows the wrong product alert', (tester) async {
     _useLandscapePhone(tester, size: const Size(393, 852));
-    await _pumpView(
-      tester,
-      ChecklistView(
-        orderNumber: '1052',
-        lines: [
-          _line(1, 'Cheeseburger', packed: 1),
-          _line(2, 'French fries'),
-          _line(3, 'Coca-Cola', expected: 2),
-        ],
-        caption: 'Cheeseburger added',
-      ),
-    );
-
-    expect(_progressText(tester), '1/4 packed');
-    final camera = tester.getRect(find.byType(BagCamera));
-    final remaining = tester.getRect(find.text('REMAINING'));
-    expect(camera.bottom, lessThan(remaining.top));
-    expect(find.text('French fries'), findsOneWidget);
-
     await _pumpView(
       tester,
       const AlertView.wrong(
@@ -247,7 +224,7 @@ void main() {
     const Size(393, 852),
     const Size(667, 375),
   ]) {
-    testWidgets('pack hidden items in both camera layouts at $size', (
+    testWidgets('pack hidden items with the full-screen camera at $size', (
       tester,
     ) async {
       _useLandscapePhone(tester, size: size);
@@ -308,6 +285,9 @@ void main() {
       final sheet = find.byType(RemainingItemsSheet);
       final cola = find.widgetWithText(ListTile, 'Cola 1 L');
       for (var i = 0; i < 2; i++) {
+        expect(tester.getSize(find.byKey(const Key('full-camera'))), size);
+        expect(find.byType(ChecklistOverlay), findsOneWidget);
+        expect(find.byKey(const Key('toggle-full-camera')), findsNothing);
         expect(find.text(warning), findsOneWidget);
         expect(find.byTooltip('Home').hitTestable(), findsOneWidget);
         expect(find.text(warning).hitTestable(), findsOneWidget);
@@ -343,8 +323,6 @@ void main() {
           await tester.tap(find.byTooltip('Close checklist'));
           await tester.pumpAndSettle();
           expect(_progressText(tester), '1/22 packed');
-          await tester.tap(find.byKey(const Key('toggle-full-camera')));
-          await tester.pumpAndSettle();
         }
       }
       expect(cola, findsNothing);
@@ -478,10 +456,9 @@ void main() {
         orderNumber: '123456',
         lines: [ChecklistLine(lineId: 1, product: long, expected: 9)],
         caption: 'Double bacon cheeseburger with extra pickles in hand',
-        inHand: long,
       ),
     );
-    expect(find.text('REMAINING'), findsOneWidget);
+    expect(find.text(long.displayName), findsOneWidget);
   });
 
   test('category labels read as singular nouns', () {

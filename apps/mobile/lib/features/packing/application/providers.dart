@@ -1,23 +1,27 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../data/mobile_clip_matcher.dart';
 import '../data/packing_store.dart';
 import 'session.dart';
 
+final mobileClipIndexProvider = Provider<MobileClipIndex?>(
+  (_) => const bool.fromEnvironment('MOBILECLIP') ? MobileClipIndex() : null,
+);
+
 final sessionProvider = ChangeNotifierProvider.autoDispose<PackingSession?>((
   ref,
 ) {
   final store = ref.watch(storeProvider).value;
   if (store == null) return null;
+  final index = ref.watch(mobileClipIndexProvider);
   final session = PackingSession(
     store,
     _hapticFeedback,
-    mobileClip: const bool.fromEnvironment('MOBILECLIP')
-        ? MobileClipMatcher()
-        : null,
+    mobileClip: index == null ? null : MobileClipMatcher.withIndex(index),
   );
   unawaited(
     session.load().catchError((Object _) {

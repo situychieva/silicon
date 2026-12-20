@@ -87,6 +87,18 @@ void main() {
     await waitFor('Start packing');
     expect(await store.merchant(), isEmpty);
     expect((await store.products()).single.name, 'Burger');
+    // No packing session has opened yet. Saving a new angle should already
+    // have started indexing in the research build only.
+    if (const bool.fromEnvironment('MOBILECLIP')) {
+      for (var attempt = 0; attempt < 200; attempt++) {
+        if ((await store.db.query('package_embeddings')).isNotEmpty) break;
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      final row = (await store.db.query('package_embeddings')).single;
+      expect(row['vectors'], hasLength(9 * 512 * 4));
+    } else {
+      expect(await store.db.query('package_embeddings'), isEmpty);
+    }
     await tap('Restaurant & menu');
     await waitFor('Burger');
     await tester.tap(find.byTooltip('Manage packaging photos'));
@@ -129,19 +141,21 @@ void main() {
     await tester.tap(find.byIcon(Icons.add).first);
     await tester.tap(find.byIcon(Icons.add).first);
     await tap('Start order');
-    await waitFor('REMAINING');
-    await tester.tap(find.byKey(const Key('toggle-full-camera')));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const Key('full-camera')), findsOneWidget);
+    await waitFor('0/2 packed');
+    final camera = find.byKey(const Key('full-camera'));
+    expect(camera, findsOneWidget);
+    expect(
+      find.descendant(of: camera, matching: find.byType(Image)),
+      findsOneWidget,
+    );
     expect(find.text('0/2'), findsOneWidget);
     // Use the exception review on a simulator without a live camera.
     expect(find.byIcon(Icons.add_task), findsNothing);
     await tap('Review');
     await tap('Test burger');
     await waitFor('1/2 packed');
-    await tester.tap(find.byKey(const Key('toggle-full-camera')));
-    await tester.pumpAndSettle();
-    expect(find.text('REMAINING'), findsOneWidget);
+    expect(camera, findsOneWidget);
+    expect(find.text('1/2'), findsOneWidget);
     await tap('Review');
     await tap('Test burger');
     await waitFor('Order verified');
