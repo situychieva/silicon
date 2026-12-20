@@ -20,25 +20,9 @@ class HomeScreen extends StatelessWidget {
             children: [
               const SizedBox(height: 16),
               const Center(child: PackLogoBadge(size: 72)),
-              const SizedBox(height: 14),
-              Text.rich(
-                TextSpan(
-                  style: text.displaySmall?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1.0,
-                    color: PackColors.ink,
-                  ),
-                  children: const [
-                    TextSpan(text: 'Pack'),
-                    TextSpan(
-                      text: 'Check',
-                      style: TextStyle(color: PackColors.brand),
-                    ),
-                  ],
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 18),
+              const Center(child: PackLogo(scale: 1.2)),
+              const SizedBox(height: 10),
               Text(
                 'AI packing assistant for HoReCa',
                 style: text.titleMedium?.copyWith(color: PackColors.muted),

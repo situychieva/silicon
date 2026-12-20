@@ -6,6 +6,19 @@ abstract final class PackColors {
   /// Brand green of the PackCheck logo.
   static const brand = Color(0xFF0A7D5E);
 
+  // Website brand (packcheck-blush.vercel.app): app icon, splash and logo.
+  /// Paper yellow behind the logo, the app icon and the launch screens.
+  static const paper = Color(0xFFFFE483);
+
+  /// Ink of the logo mark, the wordmark and the mascot.
+  static const logoInk = Color(0xFF141414);
+
+  /// Cream cards on paper.
+  static const cream = Color(0xFFFFFAF0);
+
+  /// Body text on paper.
+  static const onPaperMuted = Color(0xFF342E23);
+
   // Feedback screens.
   static const correct = Color(0xFF00744F);
   static const wrong = Color(0xFFC4241A);

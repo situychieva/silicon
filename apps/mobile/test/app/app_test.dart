@@ -43,7 +43,7 @@ void main() {
     await tester.pumpWidget(const ProviderScope(child: PackCheckApp()));
     await tester.pumpAndSettle();
 
-    expect(find.text('PackCheck'), findsOneWidget);
+    expect(find.text('packcheck'), findsOneWidget);
     expect(find.text('Start packing'), findsOneWidget);
     expect(find.text('Restaurant & menu'), findsOneWidget);
     expect(find.text('Order history'), findsOneWidget);
@@ -76,7 +76,7 @@ void main() {
 
     await tester.tap(find.byTooltip('Home'));
     await tester.pumpAndSettle();
-    expect(find.text('PackCheck'), findsOneWidget);
+    expect(find.text('packcheck'), findsOneWidget);
     expect(orientationCalls.last, ['DeviceOrientation.portraitUp']);
   });
 }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The PackCheck mark (assets/branding/packcheck_mark.svg) for the launch window. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="56dp"
+    android:height="56dp"
+    android:viewportWidth="40"
+    android:viewportHeight="40">
+    <path
+        android:pathData="M20,2v36M2,20h36M7,7l26,26M7,33 L33,7"
+        android:strokeColor="#141414"
+        android:strokeWidth="4.8" />
+</vector>
