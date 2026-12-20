@@ -16,12 +16,10 @@ class ChecklistScreen extends StatelessWidget {
     required this.scale,
     this.preview,
     this.photos,
-    this.onPacked,
     this.onShowAll,
   });
   final Widget? preview;
   final Map<int, Widget>? photos;
-  final ValueChanged<int>? onPacked;
   final VoidCallback? onShowAll;
 
   final ChecklistView view;
@@ -60,7 +58,6 @@ class ChecklistScreen extends StatelessWidget {
                       view: view,
                       scale: s,
                       photos: photos,
-                      onPacked: onPacked,
                       onShowAll: onShowAll,
                     );
                     if (isPortrait(constraints.biggest)) {
@@ -93,17 +90,15 @@ class ChecklistScreen extends StatelessWidget {
 }
 
 /// Unfinished lines in receipt order. When they don't all fit, the last row
-/// opens the full list. Confirming items makes room for the next lines.
+/// opens the full list. Completed items make room for the next lines.
 class _RemainingPanel extends StatelessWidget {
   const _RemainingPanel({
     required this.view,
     required this.scale,
     this.photos,
-    this.onPacked,
     this.onShowAll,
   });
   final Map<int, Widget>? photos;
-  final ValueChanged<int>? onPacked;
   final VoidCallback? onShowAll;
 
   final ChecklistView view;
@@ -163,7 +158,6 @@ class _RemainingPanel extends StatelessWidget {
                 key: ValueKey(shown[i].lineId),
                 line: shown[i],
                 photo: photos?[shown[i].lineId],
-                onPacked: onPacked,
                 height: rowHeight,
                 divider: i < shown.length - 1 || hidden > 0,
                 scale: s,
@@ -182,12 +176,7 @@ class _RemainingPanel extends StatelessWidget {
               height: captionHeight,
               child: Align(
                 alignment: Alignment.centerLeft,
-                child: _Caption(
-                  view: view,
-                  onPacked: onPacked,
-                  scale: s,
-                  overlay: false,
-                ),
+                child: _Caption(view: view, scale: s, overlay: false),
               ),
             ),
           ],
@@ -202,14 +191,12 @@ class _LineRow extends StatelessWidget {
     super.key,
     required this.line,
     this.photo,
-    this.onPacked,
     required this.height,
     required this.divider,
     required this.scale,
   });
 
   final Widget? photo;
-  final ValueChanged<int>? onPacked;
   final ChecklistLine line;
   final double height;
   final bool divider;
@@ -218,7 +205,7 @@ class _LineRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = scale;
-    final row = Container(
+    return Container(
       height: height,
       decoration: divider
           ? const BoxDecoration(
@@ -254,17 +241,8 @@ class _LineRow extends StatelessWidget {
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
-          if (onPacked != null) ...[
-            SizedBox(width: 10 * s),
-            Icon(Icons.add_task, color: PackColors.brand, size: 24 * s),
-          ],
         ],
       ),
-    );
-    if (onPacked == null) return row;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(onTap: () => onPacked!(line.lineId), child: row),
     );
   }
 }
@@ -277,14 +255,12 @@ class ChecklistOverlay extends StatelessWidget {
     super.key,
     required this.view,
     required this.scale,
-    this.onPacked,
     this.onShowAll,
     this.maxLines = 3,
   });
 
   final ChecklistView view;
   final double scale;
-  final ValueChanged<int>? onPacked;
   final VoidCallback? onShowAll;
   final int maxLines;
 
@@ -311,47 +287,33 @@ class ChecklistOverlay extends StatelessWidget {
               _ReceiptWarning(warning),
             SizedBox(height: 6 * s),
             for (final line in shown)
-              Material(
+              Padding(
                 key: ValueKey(line.lineId),
-                color: Colors.transparent,
-                child: InkWell(
-                  onTap: onPacked == null ? null : () => onPacked!(line.lineId),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 3 * s),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            line.product.displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 22 * s,
-                              fontWeight: FontWeight.w700,
-                              color: tone.foreground,
-                            ),
-                          ),
+                padding: EdgeInsets.symmetric(vertical: 3 * s),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        line.product.displayName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 22 * s,
+                          fontWeight: FontWeight.w700,
+                          color: tone.foreground,
                         ),
-                        SizedBox(width: 12 * s),
-                        Text(
-                          '${line.packed}/${line.expected}',
-                          style: TextStyle(
-                            fontSize: 20 * s,
-                            color: tone.foreground.withValues(alpha: .7),
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        if (onPacked != null) ...[
-                          SizedBox(width: 8 * s),
-                          Icon(
-                            Icons.add_task,
-                            color: PackColors.scanFrame,
-                            size: 20 * s,
-                          ),
-                        ],
-                      ],
+                      ),
                     ),
-                  ),
+                    SizedBox(width: 12 * s),
+                    Text(
+                      '${line.packed}/${line.expected}',
+                      style: TextStyle(
+                        fontSize: 20 * s,
+                        color: tone.foreground.withValues(alpha: .7),
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ],
                 ),
               ),
             if (hidden > 0)
@@ -364,12 +326,7 @@ class ChecklistOverlay extends StatelessWidget {
             SizedBox(height: 6 * s),
             Align(
               alignment: Alignment.centerLeft,
-              child: _Caption(
-                view: view,
-                onPacked: onPacked,
-                scale: s,
-                overlay: true,
-              ),
+              child: _Caption(view: view, scale: s, overlay: true),
             ),
           ],
         ),
@@ -463,13 +420,8 @@ class _MoreLines extends StatelessWidget {
 /// A scrollable view of the same order. Keep full names and sizes visible
 /// here even when the camera layout has to abbreviate them.
 class RemainingItemsSheet extends StatelessWidget {
-  const RemainingItemsSheet({
-    super.key,
-    required this.view,
-    required this.onPacked,
-  });
+  const RemainingItemsSheet({super.key, required this.view});
   final ChecklistView view;
-  final ValueChanged<int> onPacked;
 
   @override
   Widget build(BuildContext context) {
@@ -511,15 +463,7 @@ class RemainingItemsSheet extends StatelessWidget {
                     key: ValueKey('remaining-${line.lineId}'),
                     contentPadding: EdgeInsets.zero,
                     title: Text(line.product.displayName),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('${line.packed}/${line.expected}'),
-                        const SizedBox(width: 12),
-                        const Icon(Icons.add_task, color: PackColors.brand),
-                      ],
-                    ),
-                    onTap: () => onPacked(line.lineId),
+                    trailing: Text('${line.packed}/${line.expected}'),
                   );
                 },
               ),
@@ -534,52 +478,26 @@ class RemainingItemsSheet extends StatelessWidget {
 class _Caption extends StatelessWidget {
   const _Caption({
     required this.view,
-    required this.onPacked,
     required this.scale,
     required this.overlay,
   });
   final ChecklistView view;
-  final ValueChanged<int>? onPacked;
   final double scale;
   final bool overlay;
 
   @override
   Widget build(BuildContext context) {
-    final id = view.suggestedLineId;
-    final color = overlay ? PackColors.scanFrame : PackColors.caption;
-    final text = Text(
-      view.caption,
-      key: ValueKey(view.caption),
-      maxLines: id == null ? 1 : 2,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontSize: (id != null || overlay ? 18 : 21) * scale,
-        height: id == null ? null : 1.1,
-        fontWeight: FontWeight.w700,
-        color: color,
-      ),
-    );
-    if (id == null || onPacked == null) {
-      return AnimatedSwitcher(
-        duration: const Duration(milliseconds: 200),
-        child: text,
-      );
-    }
-    return Semantics(
-      button: true,
-      hint: 'Confirm one packed item',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: ValueKey('confirm-suggestion-$id'),
-          onTap: () => onPacked!(id),
-          child: Row(
-            children: [
-              Icon(Icons.add_task, size: 24 * scale, color: color),
-              SizedBox(width: 8 * scale),
-              Expanded(child: text),
-            ],
-          ),
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 200),
+      child: Text(
+        view.caption,
+        key: ValueKey(view.caption),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: (overlay ? 18 : 21) * scale,
+          fontWeight: FontWeight.w700,
+          color: overlay ? PackColors.scanFrame : PackColors.caption,
         ),
       ),
     );

@@ -44,17 +44,17 @@ Keep the engine in `features/packing/domain/` free of Flutter, SQLite and HTTP d
 
 ### Live labels and recovery
 
-- Compare small color and edge maps with the entire local photo catalog up to ten times per second. Show a suggestion after two recent matches. A packer can tap the suggestion to confirm one unit of an unfinished line. See the [video regression](../apps/mobile/README.md#replay-the-six-package-regression).
-- Sample up to two JPEGs per second during packing. Run one local OCR read at a time and drop late results after an interruption or order change.
-- Show a label hint when two consecutive frames identify the same catalog or off-catalog item. Prefer exact matches and accept partial names made of whole words when only one product fits. Skip ambiguous names and conflicting sizes. Never infer a hand, a bag, a drop or a packed quantity from OCR.
-- Tap a checklist row or a visual suggestion to confirm one packed unit. The [packing engine](../README.md#the-rules) also supports richer hand and bag observations for scripted tests. Those observations have no live source.
-- Save counts and open checks locally. On interruption, stop camera work, clear hints and preserve progress. Manual confirmation and Finish remain available. Check the bag after a long interruption.
+- Compare color and edge maps with the entire local photo catalog up to ten times per second. Two clear matches less than 700 ms apart identify a package. See the [video regression](../apps/mobile/README.md#replay-the-six-package-regression).
+- Sample up to two JPEGs per second for local OCR. Two consecutive exact matches less than two seconds apart identify a catalog or off-catalog line. Ignore receipt details, ambiguous names and conflicting sizes. Partial matches only prompt the packer to show the full label.
+- Count one unit of an unfinished line per appearance, including hidden lines. A photo match and OCR of the same package share one count. Allow another unit of the same line after 2.5 seconds out of view. A camera stall or matcher switch alone cannot rearm it.
+- Save counts and open checks locally. Discard stale results after interruptions, corrections and order changes. **Review** remains available for missed items and camera failures. Check the bag after a long interruption.
+- Verify automatically once all quantities are complete and no checks remain. The [packing engine](../README.md#the-rules) also supports scripted hand and bag observations. The camera cannot detect bag entry.
 
 ### Off-catalog items and corrections
 
 - Key rows by stable `line_id`. For `product_id: null`, show the printed name, variant, quantity and a photo placeholder.
 - For `UNKNOWN`, show “Which item did you pack?” with all unfinished lines, including hidden rows and sizes, and no preselection. Confirm one unit on one line or choose “Nothing added”. Resolve a check at most once.
-- Finish moves pending checks to manual review. Only show success when every line is complete and no discrepancy remains.
+- **Review** opens checks for missing items and pending pickups. Only show success when every line is complete and no discrepancy remains.
 
 ### P1 menu import
 
@@ -73,7 +73,7 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | 9 | Frame analysis | Camera frames, local label matching, interruption and recovery. | 2–5h |
 | 10 | Live checklist | Dart counting and Riverpod views. Show progress for the whole order and reveal unfinished rows in receipt order with "+N more" for overflow. | 2–5h |
 | 11 | Alerts and feedback | Wrong, extra, missing, unknown and blocked-view rules, label checks, full-screen alerts and haptics. | 5–11h |
-| 12 | Verification loop | Finish, manual corrections, automatic verification, success screen and reset. Exercise restart and late responses. | 5–11h |
+| 12 | Verification loop | Optional review, corrections, automatic verification, success screen and reset. Exercise restart and late responses. | 5–11h |
 | 3 | Restaurant setup | Store the restaurant name locally and route to import or inventory. | 11–15h |
 | 4 | Menu image batch | Mix gallery screenshots and camera photos. Show thumbnails, remove, retake and add pages. | 11–15h |
 | 5 | Menu extraction | Local OCR, busy indicator, review or retry. | 11–15h |
@@ -91,8 +91,8 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 | Risk | Mitigation |
 |---|---|
 | JPEG encoding is too slow | Measure in an isolate on the phone in the first two hours. Try a Swift encoder through a method channel if needed. |
-| Label text is missing or ambiguous | Let the packer check the package and tap the corresponding order line. |
-| OCR or camera fails | Show Retry and keep manual entry, confirmation and Finish available. |
+| Label text is missing or ambiguous | Show the full label or use **Review** for a missed item. |
+| OCR or camera fails | Show Retry and keep manual entry and **Review** available. |
 | iOS signing | Confirm the bundle ID and team on the demo device in the first two hours. |
 
 ## 6. Mobile acceptance checklist
@@ -100,10 +100,10 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 - [ ] With the phone offline, read a receipt, import a menu and check package labels with the live camera. No photos or text leave the phone.
 - [ ] Placing receipt #1042 opens the five-item checklist hands-free.
 - [ ] An item list alone starts an order. Unclear lines are skipped. If no items are usable, repositioning and manual fallback both work.
-- [ ] On #1044 a visible Fanta label can show a hint. Covering the label or taking it out of view leaves the count unchanged.
+- [ ] On #1044 a full Fanta label counts once. A covered size or partial name alone never counts.
 - [ ] Two off-catalog sizes remain distinct after restart. Confirming one updates only its row. “Nothing added” leaves counts unchanged.
 - [ ] Concurrent scans, retries and app restarts never duplicate orders or ticks. Removing and presenting the receipt again after verification creates a new order.
-- [ ] One tap confirms one unit. Progress includes hidden rows. A missing item or unresolved check blocks verification.
+- [ ] One appearance counts once across OCR and photo matching. Progress includes hidden rows. A missing item or unresolved check blocks verification.
 - [ ] A unique catalog label absent from the order can show a warning without changing the count.
 - [ ] After verification, leaving the old receipt in view starts nothing. A new receipt starts the next order in the same session.
 - [ ] Camera interruption preserves local counts. Stale and failed reads cannot cause false verification.
@@ -113,13 +113,13 @@ Build in the order shown. Item numbers stay stable for links from the team plan.
 
 ## 7. On-device catalog matching
 
-The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) runs in the packing screen. It indexes five zoom views per registered angle when packing opens and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames can suggest a product. Only the packer confirms a unit.
+The [MobileCLIP-S0 research build](../apps/mobile/README.md#mobileclip-s0-research-build) runs in the packing screen. It indexes five zoom views per registered angle when packing opens and compares the center of each sampled frame with the [full catalog](../README.md#on-device-catalog-matching). The top three candidates are available for evaluation. A clear winner in two recent frames counts one unit of a matching unfinished line.
 
 ### Further index experiments
 
 1. **Mobile** uses the same encoder weights and preprocessing on both platforms. Check that the same packaging photos give the same product rankings on iPhone and Android before testing live capture.
 2. For each approved packaging photo from item 7, encode the original view and the [20 deterministic variations](benchmarks/packaging-2026-12-19.md#reference-views) in the background. Keep each normalized 512-value vector with its product ID. Discard the temporary images. At 100 products with one photo each, the vectors alone take about 4.1 MiB (`100 × 21 × 512 × 4` bytes).
-3. Separate indexes by merchant, encoder and preprocessing version. Replace a product's vectors when its packaging photo changes and remove deleted products. Skip missing or stale references. A failed rebuild must leave the manual checklist available.
+3. Separate indexes by merchant, encoder and preprocessing version. Replace a product's vectors when its packaging photo changes and remove deleted products. Skip missing or stale references. A failed rebuild must leave color matching and the checklist available.
 
 ### Compare against the live path
 

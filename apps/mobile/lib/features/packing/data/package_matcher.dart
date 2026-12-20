@@ -167,8 +167,7 @@ class PackageImage {
         second = math.min(second, entry.value);
       }
     }
-    // These are hint thresholds. A lookalike or unseen size still needs
-    // the packer's confirmation even when the appearance is distinctive.
+    // Require both a close match and a clear lead over lookalikes.
     return best <= .32 && second - best >= .06 ? winner : null;
   }
 }

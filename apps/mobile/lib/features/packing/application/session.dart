@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../vision/data/local_ocr.dart';
 import '../../vision/data/local_receipt_reader.dart';
+import '../../vision/domain/receipt_parser.dart';
 import '../data/frame_buffer.dart';
 import '../data/mobile_clip_matcher.dart';
 import '../data/package_matcher.dart';
@@ -35,6 +36,7 @@ class PackingSession extends ChangeNotifier {
   int get generation => _generation;
   Map<int, PackageSignature> _signatures = {};
   PackageTracker _packages = PackageTracker();
+  CountedUnits _counted = CountedUnits();
   bool _matching = false;
   bool get canMatchPackage =>
       running &&
@@ -44,7 +46,7 @@ class PackingSession extends ChangeNotifier {
       _signatures.isNotEmpty &&
       checks.isEmpty;
   bool _readingLabel = false;
-  String? _previousLabel;
+  VisibleLabel? _previousLabel;
   String? _labelHint;
   bool get active => _engine != null;
   bool get running =>
@@ -73,21 +75,19 @@ class PackingSession extends ChangeNotifier {
           : ScanView.searching(afterOrder: waitForRemoval);
     }
     final product = catalog[_packages.visible];
-    final line = product == null
-        ? null
-        : e.lines.where((l) => l.productId == product.id).firstOrNull;
-    String? suggestion;
+    String? packageStatus;
     if (product != null && _labelHint == null) {
+      final line = e.lineForProduct(product.id);
       if (line == null) {
         // An OCR error can leave a real product as an off-catalog line.
         final status = e.lines.any((l) => l.isOffCatalog)
             ? 'Check order'
             : 'Not ordered';
-        suggestion = '$status · ${product.label}';
+        packageStatus = '$status · ${product.label}';
       } else if (line.complete) {
-        suggestion = 'Already packed · ${product.label}';
+        packageStatus = 'Already packed · ${product.label}';
       } else {
-        suggestion = 'Looks like ${product.label}';
+        packageStatus = _clearView;
       }
     }
     return ChecklistView(
@@ -102,10 +102,7 @@ class PackingSession extends ChangeNotifier {
             packed: l.packed,
           ),
       ],
-      caption: _labelHint ?? suggestion ?? caption,
-      suggestedLineId: _labelHint == null && line != null && !line.complete
-          ? line.lineId
-          : null,
+      caption: _labelHint ?? packageStatus ?? caption,
     );
   }
 
@@ -131,6 +128,9 @@ class PackingSession extends ChangeNotifier {
         catalog: catalog,
         startedAt: now,
       )..recover(last.updated, now, uncertain: last.uncertain);
+      for (final line in lines) {
+        if (line.packed > 0 && !line.complete) _counted.lock(line.lineId, now);
+      }
       caption = 'Order resumed';
       _save();
     }
@@ -160,13 +160,15 @@ class PackingSession extends ChangeNotifier {
         await store.save(snapshot, uncertain: uncertain, start: start);
       } catch (_) {
         storageError = 'Could not save progress. Reopen packing to recover the last saved order.';
-        _invalidate();
+        discardFrames();
         if (!closed) notifyListeners();
       }
     });
   }
 
-  void _invalidate() {
+  /// Drop partial matches and ignore outstanding camera work. Keep counts
+  /// and duplicate protection until a new order starts.
+  void discardFrames() {
     _generation++;
     _packages = PackageTracker();
     _matching = false;
@@ -179,7 +181,7 @@ class PackingSession extends ChangeNotifier {
 
   void pause(String reason) {
     if (closed) return;
-    _invalidate();
+    discardFrames();
     problem = reason;
     final now = DateTime.now();
     _pausedAt ??= now;
@@ -251,7 +253,7 @@ class PackingSession extends ChangeNotifier {
         _success != null) {
       return;
     }
-    _invalidate();
+    discardFrames();
     await _start(
       validateManualOrder(
         orderNumber: number,
@@ -275,10 +277,11 @@ class PackingSession extends ChangeNotifier {
       return;
     }
     final order = check as OrderAccepted;
-    _invalidate();
+    discardFrames();
     scanError = null;
     waitForRemoval = false;
     reminder = null;
+    _counted = CountedUnits();
     _used.add(order.orderNumber);
     _engine = PackingEngine(
       snapshot: EngineSnapshot(
@@ -289,7 +292,7 @@ class PackingSession extends ChangeNotifier {
       catalog: catalog,
       startedAt: DateTime.now(),
     );
-    caption = 'Start packing';
+    caption = 'Show one item at a time';
     _save(start: true);
     final token = generation;
     await saved;
@@ -314,7 +317,18 @@ class PackingSession extends ChangeNotifier {
   Future<void> packageFrame(PackageImage image, DateTime at) =>
       _observePackage(at, () => compute(image.match, _signatures));
 
-  /// Both visual matchers are independent of OCR and only produce hints.
+  static const _clearView = 'Keep item out of view for 2.5 s';
+
+  /// Each matcher establishes its own streak. Both use the same line lock
+  /// so a change of matcher cannot count the same package twice.
+  bool _detect(int? lineId, DateTime at, {required bool stable}) {
+    final counted = _counted.observe(lineId, at);
+    if (!stable || lineId == null || counted) return false;
+    final effects = _engine!.markPacked(lineId, DateTime.now());
+    _apply(effects);
+    return effects.isNotEmpty;
+  }
+
   Future<void> _observePackage(
     DateTime at,
     Future<int?> Function() match,
@@ -332,36 +346,51 @@ class PackingSession extends ChangeNotifier {
       }
       final previous = tracker.visible;
       tracker.observe(id, at);
+      final line = id == null ? null : _engine!.lineForProduct(id);
+      if (_detect(line?.lineId, at, stable: id == tracker.visible)) return;
       if (tracker.visible != previous) notifyListeners();
     } finally {
       if (generation == token) _matching = false;
     }
   }
 
-  /// Text can suggest a product, but cannot establish a pickup or a drop.
-  /// Never feed OCR hits or misses to the engine as hand observations.
+  /// Require two fresh, consecutive reads of the same full label.
   Future<void> frame(Uint8List jpeg, DateTime at) async {
     if (!canAnalyze) return;
     final token = generation;
     _readingLabel = true;
     try {
       final rows = await readTextRows(jpeg);
-      if (token != generation) return;
-      final label = matchVisibleLabel(rows, catalog.values, lines);
-      final recent =
-          _lastFrame != null &&
-          at.difference(_lastFrame!) < const Duration(seconds: 2) &&
-          DateTime.now().difference(at) < const Duration(seconds: 2);
-      final hint = recent && label == _previousLabel ? label : null;
+      const window = Duration(seconds: 2);
+      if (token != generation ||
+          !running ||
+          checks.isNotEmpty ||
+          DateTime.now().difference(at) >= window ||
+          (_lastFrame != null && !at.isAfter(_lastFrame!))) {
+        return;
+      }
+      final label = containsReceiptDetails(rows)
+          ? null
+          : matchVisibleLabel(rows, catalog.values, lines);
+      final stable =
+          label != null &&
+          label == _previousLabel &&
+          at.difference(_lastFrame!) < window;
       _previousLabel = label;
       _lastFrame = at;
+      if (_detect(label?.lineId, at, stable: stable)) return;
+      final hint = !stable
+          ? null
+          : label.lineId == null
+          ? label.caption
+          : _clearView;
       if (hint != _labelHint) {
         _labelHint = hint;
         notifyListeners();
       }
     } on OcrFailure {
       if (token == generation) {
-        pause('Could not read the label. Tap Retry or check items by hand');
+        pause('Could not read the label. Tap Retry or Review');
       }
     } finally {
       if (token == generation) _readingLabel = false;
@@ -377,11 +406,6 @@ class PackingSession extends ChangeNotifier {
     _apply(_engine!.tick(now));
   }
 
-  void markPacked(int lineId) {
-    if (!active || closed || storageError != null) return;
-    _apply(_engine!.markPacked(lineId, DateTime.now()));
-  }
-
   void finish() {
     if (!active || storageError != null) return;
     _apply(_engine!.finish(DateTime.now()));
@@ -394,7 +418,7 @@ class PackingSession extends ChangeNotifier {
     if (e == null || closed || storageError != null) return;
     final number = e.orderNumber;
     _engine = null;
-    _invalidate();
+    discardFrames();
     problem = null;
     _pausedAt = null;
     reminder = null;
@@ -439,10 +463,11 @@ class PackingSession extends ChangeNotifier {
     for (final effect in effects) {
       switch (effect) {
         case ItemAdded(:final line):
-          _packages = PackageTracker();
+          // Ignore work captured before this count, including the other
+          // matcher still processing the same camera frame.
+          discardFrames();
+          if (!line.complete) _counted.lock(line.lineId, DateTime.now());
           reminder = null;
-          _labelHint = null;
-          _previousLabel = null;
           caption = '${line.label} added';
           feedback(Cue.added);
         case ItemRemoved():
@@ -450,7 +475,7 @@ class PackingSession extends ChangeNotifier {
         case MissingReminder(:final message):
           reminder = message;
         case AlertRaised():
-          _packages = PackageTracker();
+          discardFrames();
           feedback(Cue.warning);
         case OrderVerified():
           final s = _engine!.snapshot;
@@ -460,7 +485,7 @@ class PackingSession extends ChangeNotifier {
             expected: s.totalUnits,
           );
           _engine = null;
-          _invalidate();
+          discardFrames();
           waitForRemoval = true;
           problem = null;
           _pausedAt = null;
@@ -487,7 +512,7 @@ class PackingSession extends ChangeNotifier {
   @override
   void dispose() {
     closed = true;
-    _invalidate();
+    discardFrames();
     mobileClip?.dispose();
     _reset?.cancel();
     super.dispose();

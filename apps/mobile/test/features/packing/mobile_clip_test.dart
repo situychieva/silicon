@@ -72,7 +72,7 @@ void main() {
     expect(turned[256 * 256 + 255], tensor[256 * 256]);
   });
 
-  test('only clear winners may become hints', () {
+  test('only clear winners can identify a product', () {
     expect(MobileClipMatcher.suggestion([]), isNull);
     expect(MobileClipMatcher.suggestion([(id: 1, score: .50)]), isNull);
     expect(
@@ -157,7 +157,7 @@ void main() {
     );
 
     test(
-      'drops late results and restores color hints on inference failure',
+      'MobileCLIP counts automatically and switching to color cannot recount',
       () async {
         final encoder = _Encoder();
         final clip = MobileClipMatcher(open: () async => encoder);
@@ -169,9 +169,8 @@ void main() {
         });
         await session.load();
         await ready.future;
-        await session.manual('1', {7: 1});
+        await session.manual('1', {7: 2});
         Future<void> show() => session.cameraPackage(frame, 0, DateTime.now());
-        ChecklistView view() => session.view as ChecklistView;
         await show();
         final pending = Completer<Float32List>();
         encoder.query = () => pending.future;
@@ -182,19 +181,24 @@ void main() {
         pending.complete(Float32List(clipDimensions)..[0] = 1);
         await later;
         await show();
-        expect(view().suggestedLineId, isNull);
+        expect(session.lines.single.packed, 0);
         await show();
-        expect(view().suggestedLineId, 1);
+        expect(session.lines.single.packed, 1);
 
         encoder.query = () async => throw StateError('Inference failed');
         await show();
         expect(session.usingMobileClip, isFalse);
         expect(encoder.closed, isTrue);
-        expect(view().suggestedLineId, isNull);
+        expect(session.lines.single.packed, 1);
         await show();
         await show();
-        expect(view().suggestedLineId, 1);
-        expect(session.lines.single.packed, 0);
+        expect(session.lines.single.packed, 1);
+        await session.cancel();
+        await session.manual('2', {7: 1});
+        await show();
+        await show();
+        await session.saved;
+        expect(session.view, isA<VerifiedView>());
       },
     );
   });

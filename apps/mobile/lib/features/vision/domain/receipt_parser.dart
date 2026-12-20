@@ -136,6 +136,18 @@ final _quantityMarker = RegExp(
   r'^(?:\d+|\?)\s*[xX×хХ](?:\s|$)|\s[xX×хХ]\s*(?:\d+|\?)$',
 );
 
+/// The scanned receipt may still be in front of the camera when packing
+/// starts. In particular, invoices can print an exact name above a quantity.
+bool containsReceiptDetails(List<String> rows) => rows.any(
+  (row) =>
+      _looksLikeItem(row, false) ||
+      _heading.hasMatch(row) ||
+      _dishHeading.hasMatch(row) ||
+      _count.hasMatch(row) ||
+      _dishCount.hasMatch(row) ||
+      _footer.hasMatch(row),
+);
+
 bool _looksLikeItem(String text, bool quantityColumn) =>
     _quantityMarker.hasMatch(text) ||
     dishQuantity.hasMatch(text) ||

@@ -119,7 +119,7 @@ class MobileClipMatcher {
     }
   }
 
-  // Conservative starting cutoffs for hints, pending wearable calibration.
+  // Experimental match cutoffs, pending wearable calibration.
   // An ambiguous result is a miss, not a reason to guess from colors.
   static int? suggestion(List<ClipHit> hits) {
     if (hits.isEmpty || hits.first.score < .71) return null;

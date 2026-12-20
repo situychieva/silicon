@@ -103,9 +103,11 @@ bool _partialLabel(
       _letter.hasMatch(part);
 }
 
-/// Prefer an exact match per row. All matching rows must point to one label.
-/// This is display-only evidence, since other objects can be in view.
-String? matchVisibleLabel(
+/// Only a full name and variant can identify a line for counting. A partial
+/// match can still help the packer position the label.
+typedef VisibleLabel = ({String caption, int? lineId});
+
+VisibleLabel? matchVisibleLabel(
   List<String> rows,
   Iterable<CatalogProduct> catalog,
   List<OrderLine> lines,
@@ -129,6 +131,7 @@ String? matchVisibleLabel(
     for (final label in labels) (label: label, key: productLabelKey(label)),
   ];
   String? label;
+  var exact = false;
   for (final (:words, :size) in seen) {
     if (words.isEmpty) continue;
     if (separateSize != null && size != null && separateSize != size) {
@@ -143,10 +146,14 @@ String? matchVisibleLabel(
     final match = matches.singleOrNull;
     if (match == null || (label != null && label != match.label)) return null;
     label = match.label;
+    if (match.key == row && _letter.hasMatch(words)) exact = true;
   }
   if (label == null) return null;
-  final line = lines.where((l) => l.label == label).firstOrNull;
-  if (line == null) return 'Not ordered · $label';
-  if (line.complete) return 'Already packed · $label';
-  return 'Label matches $label';
+  final line = lines.where((l) => l.label == label).singleOrNull;
+  if (line == null) return (caption: 'Not ordered · $label', lineId: null);
+  if (line.complete) return (caption: 'Already packed · $label', lineId: null);
+  return (
+    caption: exact ? 'Label matches $label' : 'Show full label · $label',
+    lineId: exact ? line.lineId : null,
+  );
 }

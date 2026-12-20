@@ -62,9 +62,16 @@ void main() {
     expect(hits.map((h) => h.id), [2, 1]);
     expect(hits.first.score, greaterThan(.9));
     await session.cameraPackage(frame, 0, DateTime.now());
-    expect((session.view as ChecklistView).caption, 'Start packing');
+    expect((session.view as ChecklistView).caption, 'Show one item at a time');
     await session.cameraPackage(frame, 0, DateTime.now());
     expect((session.view as ChecklistView).caption, 'Not ordered · Blue');
     expect(session.lines.single.packed, 0);
+    await session.cancel();
+    await session.manual('14', {2: 1});
+    await session.cameraPackage(frame, 0, DateTime.now());
+    await session.cameraPackage(frame, 0, DateTime.now());
+    await session.saved;
+    expect(session.view, isA<VerifiedView>());
+    expect((await store.orders(active: false)).single.snapshot.packedUnits, 1);
   }, skip: !const bool.fromEnvironment('MOBILECLIP'));
 }
