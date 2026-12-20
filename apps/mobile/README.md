@@ -82,7 +82,9 @@ Open **Start packing**. The checklist shows **Preparing MobileCLIP** while the p
 
 The research build keeps the reference encoder on the original two-thread ONNX CPU configuration. For live inference, the first session compares five warm runs of Core ML on iOS or NNAPI on Android with the CPU. The device uses acceleration only if the median is faster and the probe embeddings agree with CPU (cosine ≥ 0.9999). If acceleration is unavailable or fails, the phone uses CPU.
 
-At up to ten samples per second, a dedicated isolate converts the central 60% square directly to 256 × 256 planar RGB. The camera drops incoming frames while a sample is processing. The matcher scans every view and keeps the top three distinct products by best cosine similarity. A score of at least 0.71 with a lead of at least 0.06 qualifies. Two qualifying matches less than 700 ms apart start the bag check. Results already 700 ms old are discarded.
+A dedicated isolate converts the central 60% square directly to 256 × 256 planar RGB. The matcher scans every view and keeps the top three distinct products by best cosine similarity. A score of at least 0.71 with a lead of at least 0.06 qualifies. Results already 700 ms old are discarded.
+
+On a 30 fps stream, the phone searches about 15 times per second (64 ms minimum interval). After a qualifying match, it checks the next available frame immediately. Once two crops match less than 700 ms apart, the app shows the product name without a fade and starts the bag check. During the transfer the interval returns to 98 ms, about 10 fps. The phone drops frames while inference is busy.
 
 ### Profile package counting
 
@@ -99,7 +101,7 @@ The default run checks five presentations with six products. It uses 720 × 1280
 
 Add `--dart-define=CLIP_FULL=true` for 20 presentations each with 6, 31 and 100 products. Override the number of presentations with `--dart-define=CLIP_TRIALS=10`. Setting `--dart-define=CLIP_SOAK_MINUTES=30` runs all sizes and keeps the 100-product order open for a 30-minute trial.
 
-The recognition goals are a median under 300 ms and p95 under 500 ms. The [iPhone 17 results](../../docs/benchmarks/mobileclip-iphone-2026-12-20.md) compare the original and optimized builds before the bag check was integrated. Generated frames exclude physical camera latency, autofocus and package positioning. Repeat the trial with real variants and unknown products before drawing conclusions about recognition accuracy.
+The recognition goals are a median under 150 ms and p95 under 250 ms. See the [iPhone 17 comparison](../../docs/benchmarks/mobileclip-recognition-2026-12-20.md). Generated frames exclude physical camera latency, autofocus and package positioning. Repeat the trial with real variants and unknown products before drawing conclusions about recognition accuracy.
 
 Run `tool/mobileclip.sh test integration_test/mobile_clip_test.dart -d <simulator>` for the separate regression checks. Each catalog has distinct generated photos, including labels that differ only in the printed volume. The tests cover an unordered product, the wrong size, an unknown item, an interruption mid-match, a held item and two separate units.
 

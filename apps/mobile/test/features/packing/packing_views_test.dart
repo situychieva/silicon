@@ -234,6 +234,27 @@ void main() {
     expect(find.byType(InkWell), findsNothing);
   });
 
+  testWidgets('recognition replaces the caption on the first frame', (
+    tester,
+  ) async {
+    Widget checklist(String caption) => MaterialApp(
+      home: Scaffold(
+        body: ChecklistOverlay(
+          scale: 1,
+          view: ChecklistView(
+            orderNumber: '141',
+            lines: [_line(1, 'Burger')],
+            caption: caption,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(checklist('Show one item at a time'));
+    await tester.pumpWidget(checklist('Product detected · Burger'));
+    expect(find.text('Show one item at a time'), findsNothing);
+    expect(find.text('Product detected · Burger'), findsOneWidget);
+  });
+
   testWidgets('portrait shows the wrong product alert', (tester) async {
     _useLandscapePhone(tester, size: const Size(393, 852));
     await _pumpView(
