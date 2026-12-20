@@ -246,18 +246,14 @@ class _Caption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 200),
-      child: Text(
-        view.caption,
-        key: ValueKey(view.caption),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 18 * scale,
-          fontWeight: FontWeight.w700,
-          color: PackColors.scanFrame,
-        ),
+    return Text(
+      view.caption,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: TextStyle(
+        fontSize: 18 * scale,
+        fontWeight: FontWeight.w700,
+        color: PackColors.scanFrame,
       ),
     );
   }
