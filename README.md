@@ -302,19 +302,22 @@ Cropping product photos out of the menu images is P1. Until then the app shows p
 
 These are design targets. The current app counts detected units and verifies complete orders automatically.
 
-Packing also turns to portrait. The camera sits above the remaining list, and alerts show the picture above the words.
+The camera fills the screen in both orientations. The checklist overlays the lower left corner in landscape and spans the bottom in portrait.
 
 ```text
 ┌────────────────────────────────────────────────────┐
-│ ORDER #1042        ██░░░░░░░░░░          1/5 ITEMS │
-├─────────────────────────┬──────────────────────────┤
-│                         │ REMAINING                │
-│                         │                          │
-│     LIVE CAMERA         │ 🍟 French fries     0/1  │
-│                         │    Chicken nuggets  0/1  │
-│                         │    +2 more               │
-├─────────────────────────┴──────────────────────────┤
-│ ✅ Cheeseburger added                              │
+│ ×   Auto-count                      Cancel  Review │
+│                                                    │
+│                    LIVE CAMERA                     │
+│ ┌────────────────────────────┐                     │
+│ │ Order #1042     1/5 packed │                     │
+│ │ ████░░░░░░░░░░░░░░░░░░░░░░ │                     │
+│ │ French fries           0/1 │                     │
+│ │ Chicken nuggets        0/1 │                     │
+│ │ Apple pie              0/1 │                     │
+│ │ +1 more                    │                     │
+│ │ Cheeseburger added         │                     │
+│ └────────────────────────────┘                     │
 └────────────────────────────────────────────────────┘
 ```
 

@@ -1,251 +1,8 @@
-import 'dart:math' as math;
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme.dart';
 import '../domain/packing_view.dart';
-import 'bag_camera.dart';
 import 'packing_parts.dart';
-
-/// Order header, then the bag camera and the remaining items: side by side
-/// in landscape, camera on top in portrait.
-class ChecklistScreen extends StatelessWidget {
-  const ChecklistScreen({
-    super.key,
-    required this.view,
-    required this.scale,
-    this.preview,
-    this.photos,
-    this.onShowAll,
-  });
-  final Widget? preview;
-  final Map<int, Widget>? photos;
-  final VoidCallback? onShowAll;
-
-  final ChecklistView view;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = scale;
-    return ColoredBox(
-      color: PackColors.surface,
-      child: SafeArea(
-        minimum: EdgeInsets.fromLTRB(32 * s, 16 * s, 32 * s, 12 * s),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            OrderHeader(
-              progress: view.progress,
-              tone: PackTone.light,
-              scale: s,
-            ),
-            if (view.receiptWarning case final warning?)
-              _ReceiptWarning(warning),
-            Expanded(
-              child: Padding(
-                padding: EdgeInsets.only(top: 26 * s, bottom: 14 * s),
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final camera =
-                        preview ??
-                        BagCamera(
-                          packed: view.packedUnits,
-                          inHand: view.inHand,
-                          scale: s,
-                        );
-                    final remaining = _RemainingPanel(
-                      view: view,
-                      scale: s,
-                      photos: photos,
-                      onShowAll: onShowAll,
-                    );
-                    if (isPortrait(constraints.biggest)) {
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(flex: 50, child: camera),
-                          SizedBox(height: 20 * s),
-                          Expanded(flex: 50, child: remaining),
-                        ],
-                      );
-                    }
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(flex: 51, child: camera),
-                        SizedBox(width: 40 * s),
-                        Expanded(flex: 49, child: remaining),
-                      ],
-                    );
-                  },
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Unfinished lines in receipt order. When they don't all fit, the last row
-/// opens the full list. Completed items make room for the next lines.
-class _RemainingPanel extends StatelessWidget {
-  const _RemainingPanel({
-    required this.view,
-    required this.scale,
-    this.photos,
-    this.onShowAll,
-  });
-  final Map<int, Widget>? photos;
-  final VoidCallback? onShowAll;
-
-  final ChecklistView view;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = scale;
-    final labelHeight = 36 * s;
-    final captionHeight = 46 * s;
-    final rowHeight = 56 * s;
-    final moreHeight = math.max(44.0, 40 * s);
-    final remaining = view.remaining;
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final room = constraints.maxHeight - labelHeight - captionHeight;
-        var shown = remaining;
-        var hidden = 0;
-        if (remaining.isNotEmpty && remaining.length * rowHeight > room) {
-          final fit = ((room - moreHeight) / rowHeight).floor().clamp(
-            0,
-            remaining.length - 1,
-          );
-          shown = remaining.take(fit).toList();
-          hidden = remaining.length - fit;
-        }
-
-        return Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: labelHeight,
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.checklist_rounded,
-                    size: 24 * s,
-                    color: PackColors.muted,
-                  ),
-                  SizedBox(width: 10 * s),
-                  Text(
-                    'REMAINING',
-                    style: TextStyle(
-                      fontSize: 17 * s,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.8,
-                      color: PackColors.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            for (var i = 0; i < shown.length; i++)
-              _LineRow(
-                key: ValueKey(shown[i].lineId),
-                line: shown[i],
-                photo: photos?[shown[i].lineId],
-                height: rowHeight,
-                divider: i < shown.length - 1 || hidden > 0,
-                scale: s,
-              ),
-            if (hidden > 0)
-              SizedBox(
-                height: moreHeight,
-                child: _MoreLines(
-                  hidden: hidden,
-                  onTap: onShowAll,
-                  color: PackColors.brand,
-                  fontSize: 21 * s,
-                ),
-              ),
-            SizedBox(
-              height: captionHeight,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _Caption(view: view, scale: s, overlay: false),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _LineRow extends StatelessWidget {
-  const _LineRow({
-    super.key,
-    required this.line,
-    this.photo,
-    required this.height,
-    required this.divider,
-    required this.scale,
-  });
-
-  final Widget? photo;
-  final ChecklistLine line;
-  final double height;
-  final bool divider;
-  final double scale;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = scale;
-    return Container(
-      height: height,
-      decoration: divider
-          ? const BoxDecoration(
-              border: Border(bottom: BorderSide(color: PackColors.hairline)),
-            )
-          : null,
-      child: Row(
-        children: [
-          if (photo != null)
-            Padding(
-              padding: EdgeInsets.only(right: 8 * s),
-              child: SizedBox.square(dimension: 38 * s, child: photo),
-            ),
-          Expanded(
-            child: Text(
-              line.product.displayName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 28 * s,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.6,
-                color: PackColors.ink,
-              ),
-            ),
-          ),
-          SizedBox(width: 12 * s),
-          Text(
-            '${line.packed}/${line.expected}',
-            style: TextStyle(
-              fontSize: 26 * s,
-              color: PackColors.muted,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
 
 /// The checklist over a full-screen camera: order progress, the next
 /// remaining lines and the caption on a dark card. Shows at most [maxLines]
@@ -257,12 +14,14 @@ class ChecklistOverlay extends StatelessWidget {
     required this.scale,
     this.onShowAll,
     this.maxLines = 3,
+    this.photos = const {},
   });
 
   final ChecklistView view;
   final double scale;
   final VoidCallback? onShowAll;
   final int maxLines;
+  final Map<int, Widget> photos;
 
   @override
   Widget build(BuildContext context) {
@@ -292,6 +51,11 @@ class ChecklistOverlay extends StatelessWidget {
                 padding: EdgeInsets.symmetric(vertical: 3 * s),
                 child: Row(
                   children: [
+                    if (photos[line.lineId] case final photo?)
+                      Padding(
+                        padding: EdgeInsets.only(right: 8 * s),
+                        child: SizedBox.square(dimension: 22 * s, child: photo),
+                      ),
                     Expanded(
                       child: Text(
                         line.product.displayName,
@@ -326,7 +90,7 @@ class ChecklistOverlay extends StatelessWidget {
             SizedBox(height: 6 * s),
             Align(
               alignment: Alignment.centerLeft,
-              child: _Caption(view: view, scale: s, overlay: true),
+              child: _Caption(view: view, scale: s),
             ),
           ],
         ),
@@ -476,14 +240,9 @@ class RemainingItemsSheet extends StatelessWidget {
 }
 
 class _Caption extends StatelessWidget {
-  const _Caption({
-    required this.view,
-    required this.scale,
-    required this.overlay,
-  });
+  const _Caption({required this.view, required this.scale});
   final ChecklistView view;
   final double scale;
-  final bool overlay;
 
   @override
   Widget build(BuildContext context) {
@@ -495,9 +254,9 @@ class _Caption extends StatelessWidget {
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: TextStyle(
-          fontSize: (overlay ? 18 : 21) * scale,
+          fontSize: 18 * scale,
           fontWeight: FontWeight.w700,
-          color: overlay ? PackColors.scanFrame : PackColors.caption,
+          color: PackColors.scanFrame,
         ),
       ),
     );
