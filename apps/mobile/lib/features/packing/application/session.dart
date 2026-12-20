@@ -87,6 +87,7 @@ class PackingSession extends ChangeNotifier {
     }
     return ChecklistView(
       orderNumber: e.orderNumber,
+      receiptWarning: e.receiptWarning,
       lines: [
         for (final l in e.lines)
           ChecklistLine(
@@ -266,6 +267,7 @@ class PackingSession extends ChangeNotifier {
       snapshot: EngineSnapshot(
         orderNumber: order.orderNumber,
         lines: order.lines,
+        receiptWarning: order.receiptWarning,
       ),
       catalog: catalog,
       startedAt: DateTime.now(),

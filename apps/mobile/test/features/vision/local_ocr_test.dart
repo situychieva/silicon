@@ -64,6 +64,7 @@ void main() {
     final result = await read();
     expect(result.lines.single.productId, fries.id);
     expect(result.lines.single.quantity, 1);
+    expect(result.skippedItems, isFalse);
 
     for (final index in [1, 3, 9]) {
       rows[index]['confidence'] = .3;
@@ -134,6 +135,7 @@ void main() {
       );
       final read = await readLocalReceipt(jpeg: jpeg, catalog: [fries]);
       expect(read.wholeReceiptVisible, isTrue);
+      expect(read.skippedItems, isTrue);
       expect(read.problem, isNull);
       expect(read.lines.map((l) => (l.printedName, l.quantity)), [
         ('Fries', 2),
@@ -141,6 +143,23 @@ void main() {
       ]);
     }
   });
+
+  test(
+    'a blurry gap between products is flagged without a printed total',
+    () async {
+      final blurred = box('???', .3, confidence: .2);
+      final rows = [box('2 x Fries Medium', .2), blurred];
+      mockOcr((_) async => rows);
+      Future<ReceiptRead> read() =>
+          readLocalReceipt(jpeg: jpeg, catalog: [fries]);
+      expect((await read()).skippedItems, isFalse);
+      rows.add(box('1 x Fanta', .4));
+      final result = await read();
+      expect(result.skippedItems, isTrue);
+      expect(result.printedUnits, isNull);
+      expect(result.lines, hasLength(2));
+    },
+  );
 
   test('empty receipts prompt the packer to reframe the photo', () async {
     mockOcr((_) async => []);

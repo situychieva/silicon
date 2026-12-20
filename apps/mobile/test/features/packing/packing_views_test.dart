@@ -1,12 +1,28 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:packcheck/features/packing/application/providers.dart';
+import 'package:packcheck/features/packing/application/session.dart';
+import 'package:packcheck/features/packing/data/packing_store.dart';
+import 'package:packcheck/features/packing/domain/engine/packing_engine.dart';
 import 'package:packcheck/features/packing/domain/packing_view.dart';
 import 'package:packcheck/features/packing/ui/bag_camera.dart';
 import 'package:packcheck/features/packing/ui/checklist_screen.dart';
 import 'package:packcheck/features/packing/ui/live_screen.dart';
 import 'package:packcheck/features/packing/ui/packing_parts.dart';
 import 'package:packcheck/features/packing/ui/status_screen.dart';
+
+import '../../support/mock_ocr.dart';
+
+class _Store extends Fake implements PackingStore {
+  @override
+  Future<void> save(
+    EngineSnapshot snapshot, {
+    required bool uncertain,
+    bool start = false,
+  }) async {}
+}
 
 /// iPhone 15 in landscape: 852 × 393 pt.
 void _useLandscapePhone(
@@ -184,6 +200,101 @@ void main() {
     );
     expect(find.text('WRONG BURGER'), findsOneWidget);
   });
+
+  for (final size in [
+    const Size(852, 393),
+    const Size(393, 852),
+    const Size(667, 375),
+  ]) {
+    testWidgets('pack hidden items in both camera layouts at $size', (
+      tester,
+    ) async {
+      _useLandscapePhone(tester, size: size);
+      if (size.width == 852) {
+        tester.view.padding = const FakeViewPadding(
+          left: 177,
+          right: 177,
+          bottom: 63,
+        );
+      }
+      const wake =
+          'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+      tester.binding.defaultBinaryMessenger.setMockMessageHandler(
+        wake,
+        (_) async => const StandardMessageCodec().encodeMessage([]),
+      );
+      final store = _Store();
+      final session = PackingSession(store, (_) {})..ready = true;
+      mockOcr(
+        (_) async => [
+          for (var i = 0; i < 20; i++)
+            box('1 x Product ${String.fromCharCode(65 + i)}', .05 + .04 * i),
+          box('2 x Cola 1 L', .85),
+          box('Items: 23', .90),
+        ],
+      );
+      await session.scan(() async => Uint8List(1));
+      session.pause('Camera unavailable');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            storeProvider.overrideWith((_) async => store),
+            sessionProvider.overrideWith((_) => session),
+          ],
+          child: const MaterialApp(home: LiveScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      const warning = '22 of 23 items read · Check receipt';
+      final sheet = find.byType(RemainingItemsSheet);
+      final cola = find.widgetWithText(ListTile, 'Cola 1 L');
+      for (var i = 0; i < 2; i++) {
+        expect(find.text(warning), findsOneWidget);
+        expect(find.byTooltip('Home').hitTestable(), findsOneWidget);
+        expect(find.text(warning).hitTestable(), findsOneWidget);
+        expect(find.text('Cola 1 L'), findsNothing);
+        await tester.tap(find.byKey(const Key('more-lines')));
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: sheet, matching: find.text(warning)),
+          findsOneWidget,
+        );
+        await tester.scrollUntilVisible(
+          cola,
+          200,
+          scrollable: find.descendant(
+            of: sheet,
+            matching: find.byType(Scrollable),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(cola);
+        await tester.pumpAndSettle();
+        expect(session.lines.last.packed, i + 1);
+        if (i == 0) {
+          expect(
+            find.descendant(of: cola, matching: find.text('1/2')),
+            findsOneWidget,
+          );
+          await tester.tap(find.byTooltip('Close checklist'));
+          await tester.pumpAndSettle();
+          expect(_progressText(tester), '1/22 packed');
+          await tester.tap(find.byKey(const Key('toggle-full-camera')));
+          await tester.pumpAndSettle();
+        }
+      }
+      expect(cola, findsNothing);
+      for (final line in session.lines.take(19)) {
+        session.markPacked(line.lineId);
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Product T'));
+      await tester.pumpAndSettle();
+      expect(sheet, findsNothing);
+      expect(find.text('Order verified'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   for (final size in [const Size(852, 393), const Size(393, 852)]) {
     testWidgets('full camera card keeps the camera visible at $size', (

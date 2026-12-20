@@ -102,6 +102,7 @@ class EngineSnapshot {
   const EngineSnapshot({
     required this.orderNumber,
     required this.lines,
+    this.receiptWarning,
     this.extras = const {},
     this.discrepancies = const [],
     this.nextDiscrepancyId = 1,
@@ -110,6 +111,7 @@ class EngineSnapshot {
 
   final String orderNumber;
   final List<OrderLine> lines;
+  final String? receiptWarning;
 
   /// Units in the bag that are not credited to a line: wrong products and
   /// extras, by product ID.
@@ -123,6 +125,7 @@ class EngineSnapshot {
 
   Map<String, Object?> toJson() => {
     'order_number': orderNumber,
+    if (receiptWarning != null) 'receipt_warning': receiptWarning,
     'lines': [for (final l in lines) l.toJson()],
     'extras': {for (final e in extras.entries) '${e.key}': e.value},
     'discrepancies': [for (final d in discrepancies) d.toJson()],
@@ -132,6 +135,7 @@ class EngineSnapshot {
 
   factory EngineSnapshot.fromJson(Map<String, Object?> json) => EngineSnapshot(
     orderNumber: json['order_number']! as String,
+    receiptWarning: json['receipt_warning'] as String?,
     lines: [
       for (final l in (json['lines']! as List).cast<Map<String, Object?>>())
         OrderLine.fromJson(l),
@@ -163,6 +167,7 @@ class PackingEngine {
     required DateTime startedAt,
     this.rules = const PackingRules(),
   }) : orderNumber = snapshot.orderNumber,
+       receiptWarning = snapshot.receiptWarning,
        _nextDiscrepancyId = snapshot.nextDiscrepancyId,
        _verified = snapshot.verified,
        _lastPackedAt = startedAt {
@@ -183,6 +188,7 @@ class PackingEngine {
   }
 
   final String orderNumber;
+  final String? receiptWarning;
   final PackingRules rules;
 
   /// Names for alerts, by product ID.
@@ -242,6 +248,7 @@ class PackingEngine {
 
   EngineSnapshot get snapshot => EngineSnapshot(
     orderNumber: orderNumber,
+    receiptWarning: receiptWarning,
     lines: lines,
     extras: Map.unmodifiable(_extras),
     discrepancies: openDiscrepancies,
