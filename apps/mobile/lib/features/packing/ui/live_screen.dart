@@ -81,7 +81,11 @@ class _LiveState extends ConsumerState<LiveScreen> with WidgetsBindingObserver {
     _sample = null;
     _lastPackage = null;
     _camera.setMode(
-      packing: next,
+      resolution: switch (next) {
+        true => ResolutionPreset.high,
+        false => ResolutionPreset.max,
+        null => null,
+      },
       onImage: _image,
       onError: () => _session?.pause(
         'Camera unavailable. Allow camera access in Settings, then tap Retry',

@@ -12,7 +12,7 @@ flutter run --profile -d <iphone>
 
 ### Live rehearsal
 
-1. Open **Restaurant & menu**. Inventory starts empty. Tap **Add**, enter the receipt name including size and flavor, then take or choose a packaging photo. Check the automatic crop and add another angle if needed. Tap **Apply**, then **Save**. Finish an active order before editing the catalog.
+1. Open **Restaurant & menu** and tap **Add**. Take one photo, choose **Gallery**, or tap **Rotate 5s** and turn the package once. Check the selected photos and enter the receipt name including size and flavor. Tap **Add to inventory**, then **Save**. Finish an active order before editing the catalog.
 2. To import a menu, choose screenshots or photograph pages. Tap **Read on device**. Use one product per row, for example `Coca-Cola 0.5 L 12 000 UZS`. Review each draft, remove headings and correct names, sizes or prices before saving. A failed page leaves the batch available for retry.
 3. Open **Start packing** in landscape or portrait. Center the [printed item list](#on-device-receipts) in the guide. When **Receipt detected** appears, hold steady. The checklist appears over the full-screen camera as soon as the phone reads at least one item, even with an empty catalog. If it can't read any items, it retries once while the paper stays still. Reposition the receipt or tap **Capture** to try again. **Manual order** is available for catalog products.
 4. Move the receipt aside. In **Manual review**, use **Review** to confirm each unit. In **MobileCLIP · Auto-count**, center one photographed package at a time. **Product detected** identifies a candidate. Frame the open bag close up with the front fold spanning most of the image. Keep your hand and the opening in view as you lower the item. **Packing…** means the transfer is pending. Withdraw your empty hand and leave the item visible inside. Look for **Packed** and a count change.
@@ -57,9 +57,13 @@ This clip informed the detector and tracker thresholds. An earlier isolated trac
 
 ### Packaging photos
 
-Show one label or lid in good light against a plain background. The phone looks for a cluster of printed detail and color, discounts colors around the edges, and shows the crop it will use. A busy bag or hand can still get into the crop. If the preview misses the distinguishing mark, remove that view and try a closer shot. The app asks for a new photo when the crop is too small or lacks enough detail for a visual match.
+Center one package in good light against a plain background. Keep the size and flavor visible. For a flat lid, one clear photo may be enough. For a bottle or box, tap **Rotate 5s** when adding a product. Keep the phone steady and turn the product slowly through one full turn.
 
-Tap a product's camera or thumbnail to manage up to three angles. The first photo appears on the checklist. MobileCLIP compares the best angle of each product against the other products. The original picker files and compact crops stay on the phone. Existing single-photo entries keep their previous framing. Tap **Auto-crop** on an older photo to preview a new crop without taking another picture.
+The phone samples one camera frame every half second for five seconds. It [automatically selects](lib/features/catalog/rotation.dart) three views, or fewer if fewer frames arrived. The first has the most sharp detail near the center. The next two favor different colors, layouts and moments in the turn. Only selected frames enter the draft. The first photo appears on the checklist.
+
+Each selected photo goes through [YOLOE](lib/features/catalog/package_registration.dart) on the phone. A clear detection gets a padded crop. If the model fails, detects multiple packages or cannot produce a usable crop, **Using original photo** means the complete image stays in the draft. No other cropper runs. **Use original** also lets you reverse a crop. Tap a thumbnail and **Retake** to replace only that angle. Canceling keeps the previous shot. To edit saved photos, tap the product's camera or thumbnail. **Auto-crop** can process a saved original on request.
+
+The catalog uses a separate box-only export of the same YOLOE-26n-Seg weights as the bag detector. Rebuild it with `uv run tool/export_bag.py --catalog`. Keep its asset name versioned because the runtime caches models by filename. See [model attribution](assets/models/YOLOE-NOTICE).
 
 ### MobileCLIP-S0 research build
 

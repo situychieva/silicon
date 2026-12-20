@@ -195,9 +195,24 @@ class PhoneCamera {
   int _version = 0;
   Future<void> _queue = Future.value();
   bool _closed = false;
+
+  // CameraController.dispose does not cancel its frame subscription. A
+  // rotation can be interrupted before the normal five-second stop.
+  static Future<void> _release(CameraController? controller) async {
+    if (controller == null) return;
+    if (controller.value.isStreamingImages) {
+      try {
+        await controller.stopImageStream();
+      } on CameraException {
+        // The platform may already have interrupted the camera.
+      }
+    }
+    await controller.dispose();
+  }
+
   Future<void> setMode({
-    required bool? packing,
-    required void Function(CameraImage, CameraController) onImage,
+    required ResolutionPreset? resolution,
+    void Function(CameraImage, CameraController)? onImage,
     required VoidCallback onError,
   }) {
     final version = ++_version;
@@ -205,15 +220,15 @@ class PhoneCamera {
     camera.value = null;
     _queue = _queue
         .then((_) async {
-          await old?.dispose();
-          if (version != _version || packing == null) return;
+          await _release(old);
+          if (version != _version || resolution == null) return;
           final back = (await availableCameras()).firstWhere(
             (c) => c.lensDirection == CameraLensDirection.back,
           );
           if (version != _version) return;
           final c = CameraController(
             back,
-            packing ? ResolutionPreset.high : ResolutionPreset.max,
+            resolution,
             enableAudio: false,
             imageFormatGroup: Platform.isIOS
                 ? ImageFormatGroup.bgra8888
@@ -223,13 +238,13 @@ class PhoneCamera {
             await c.initialize();
             await _lockToScreen(c);
             await c.setFlashMode(FlashMode.off);
-            if (version == _version) {
+            if (version == _version && onImage != null) {
               await c.startImageStream((image) {
                 if (version == _version) onImage(image, c);
               });
             }
             if (version != _version) {
-              await c.dispose();
+              await _release(c);
               return;
             }
             camera.value = c;
@@ -241,7 +256,7 @@ class PhoneCamera {
               }
             });
           } catch (_) {
-            await c.dispose();
+            await _release(c);
             rethrow;
           }
         })
@@ -309,6 +324,6 @@ class PhoneCamera {
     _version++;
     final old = camera.value;
     camera.dispose();
-    _queue.then((_) => old?.dispose());
+    _queue.then((_) => _release(old));
   }
 }
