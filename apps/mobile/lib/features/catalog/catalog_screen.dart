@@ -14,6 +14,7 @@ import 'catalog.dart';
 import 'local_menu_reader.dart';
 import 'package_camera.dart';
 import 'package_registration.dart';
+import 'rotation.dart';
 
 class CatalogScreen extends ConsumerStatefulWidget {
   const CatalogScreen({super.key});
@@ -365,7 +366,7 @@ class _CatalogState extends ConsumerState<CatalogScreen> {
                   Text(
                     _items.isEmpty
                         ? 'Add your first product with a name and a clear packaging photo.'
-                        : 'Tap a product to edit it. Tap its camera or photo to add up to three views of the packaging.',
+                        : 'Tap a product to edit it. Tap its camera or photo to add up to $maxPackagePhotos packaging photos.',
                   ),
                   for (final group in groups.entries) ...[
                     if (groups.length > 1 || group.key != 'Other')

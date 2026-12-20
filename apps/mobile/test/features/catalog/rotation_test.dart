@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:packcheck/features/catalog/rotation.dart';
@@ -24,34 +22,10 @@ void main() {
     expect(slow.accept(const Duration(seconds: 5)), isFalse);
   });
 
-  test('selects three distinct angles, starting with the clearest', () {
-    RotationFrame photo(int color, double detail) => (
-      jpeg: Uint8List(0),
-      colors: Uint8List.fromList([color]),
-      detail: detail,
-    );
-    final frames = [
-      photo(20, 95),
-      photo(21, 100),
-      photo(20, 90),
-      photo(110, 90),
-      photo(220, 5),
-      photo(220, 85),
-      photo(220, 75),
-      photo(110, 60),
-      photo(109, 65),
-      photo(22, 90),
-    ];
-    final picks = suggestAngles(frames);
-    expect(picks.first, 1);
-    expect(picks, unorderedEquals([1, 3, 5]));
-    expect(suggestAngles(frames.take(2).toList()), [1, 0]);
-    expect(suggestAngles(List.filled(10, frames.first)), [0, 9, 4]);
-    expect(suggestAngles([]), isEmpty);
-  });
-
-  test('rotation keeps the full upright frame and measures printed detail', () {
-    RotationFrame encode(img.Image image) => rotationFrame((
+  test('rotation keeps the full upright frame', () {
+    final image = img.Image(width: 220, height: 160);
+    img.compositeImage(image, packagePhoto(), dstX: 40, dstY: 8);
+    final shot = rotationFrame((
       FrameBuffer(
         width: image.width,
         height: image.height,
@@ -65,13 +39,8 @@ void main() {
       ),
       90,
     ));
-    final raw = img.Image(width: 220, height: 160);
-    final flat = encode(raw);
-    img.compositeImage(raw, packagePhoto(), dstX: 40, dstY: 8);
-    final shot = encode(raw);
-    final jpeg = img.decodeJpg(shot.jpeg)!;
+    final jpeg = img.decodeJpg(shot)!;
     expect((jpeg.width, jpeg.height), (160, 220));
-    expect(shot.detail, greaterThan(flat.detail));
-    expect(shot.colors, hasLength(12 * 12 * 3));
+    expect(shot, img.encodeJpg(img.copyRotate(image, angle: 90), quality: 92));
   });
 }

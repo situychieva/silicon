@@ -42,14 +42,14 @@ class MobileClipIndex {
     final encoder = await open();
     try {
       for (final crop in crops) {
-        await _views(store, crop, encoder);
+        await _embedding(store, crop, encoder);
       }
     } finally {
       await encoder.close();
     }
   }
 
-  Future<List<Float32List>> _views(
+  Future<Float32List?> _embedding(
     PackingStore store,
     String crop,
     ClipEncoder encoder, {
@@ -57,36 +57,20 @@ class MobileClipIndex {
   }) async {
     final jpeg = await store.photo(crop);
     // Bump the version for any change to pixels, weights or vector layout.
-    final key = '$clipModel-zoom5-rotate4-v1-${sha256.convert(jpeg)}';
+    final key = '$clipModel-center60-v1-${sha256.convert(jpeg)}';
     final cached = await store.embeddings(crop, key);
-    final length = clipDimensions * clipViewCount;
     if (cached != null &&
-        cached.length == length * Float32List.bytesPerElement) {
-      final vectors = _split(
-        Float32List.view(Uint8List.fromList(cached).buffer),
-      );
-      if (vectors.every((v) {
-        final norm2 = v.fold<double>(0, (sum, x) => sum + x * x);
-        return (norm2 - 1).abs() < .001;
-      })) {
-        return vectors;
-      }
+        cached.length == clipDimensions * Float32List.bytesPerElement) {
+      final vector = Float32List.view(Uint8List.fromList(cached).buffer);
+      final norm2 = vector.fold<double>(0, (sum, x) => sum + x * x);
+      if ((norm2 - 1).abs() < .001) return vector;
     }
-    final packed = Float32List(length);
-    final inputs = await compute(clipPhotoInputs, jpeg);
-    for (final (i, input) in inputs.indexed) {
-      if (cancelled?.call() ?? false) return [];
-      final vector = _normalize(await encoder.encode(input));
-      packed.setAll(i * clipDimensions, vector);
-    }
-    await store.saveEmbeddings(crop, key, packed.buffer.asUint8List());
-    return _split(packed);
+    final input = await compute(clipPhotoInput, jpeg);
+    if (cancelled?.call() ?? false) return null;
+    final vector = _normalize(await encoder.encode(input));
+    await store.saveEmbeddings(crop, key, Uint8List.sublistView(vector));
+    return vector;
   }
-
-  List<Float32List> _split(Float32List packed) => [
-    for (var i = 0; i < packed.length; i += clipDimensions)
-      Float32List.sublistView(packed, i, i + clipDimensions),
-  ];
 }
 
 class MobileClipMatcher {
@@ -118,14 +102,14 @@ class MobileClipMatcher {
       for (final ref in refs) {
         for (final crop in ref.crops) {
           if (_closed) return;
-          final views = await _index._views(
+          final vector = await _index._embedding(
             store,
             crop,
             encoder,
             cancelled: () => _closed,
           );
-          if (_closed) return;
-          (_catalog[ref.product.id] ??= []).addAll(views);
+          if (_closed || vector == null) return;
+          (_catalog[ref.product.id] ??= []).add(vector);
         }
       }
       if (_closed || _catalog.isEmpty) return;

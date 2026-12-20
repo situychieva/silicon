@@ -75,14 +75,17 @@ void main() {
   );
 
   testWidgets(
-    'rotation starts with three photos and allows an in-place retake',
+    'rotation starts with all ten photos and allows an in-place retake',
     (tester) async {
       await tester.pumpWidget(const MaterialApp(home: Scaffold()));
+      final photos = [
+        for (var i = 1; i <= 10; i++) (original: '$i.jpg', crop: 'crop-$i.jpg'),
+      ];
       int attempts = 0;
       final result = showDialog<ProductDraft>(
         context: tester.element(find.byType(Scaffold)),
         builder: (_) => AddProductDialog(
-          firstPhotos: const [front, side, top],
+          firstPhotos: photos,
           imageFor: (_) => preview,
           pickPhoto: () async {
             if (attempts++ == 0) throw const FormatException();
@@ -93,14 +96,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Add angle'), findsNothing);
       await tester.enterText(find.byType(TextField), 'Juice');
-      await tap(tester, find.byTooltip('View photo 2'));
+      await tap(tester, find.byTooltip('View photo 10'));
       await tap(tester, find.text('Retake'));
       expect(find.textContaining('Could not read'), findsOneWidget);
-      expect(find.byTooltip('View photo 3'), findsOneWidget);
+      expect(find.byTooltip('View photo 10'), findsOneWidget);
       await tap(tester, find.text('Retake'));
       expect(find.text('Using original photo'), findsOneWidget);
       await tap(tester, find.text('Add to inventory'));
-      expect((await result)!.photos, [front, full, top]);
+      expect((await result)!.photos, [...photos.take(9), full]);
     },
   );
 

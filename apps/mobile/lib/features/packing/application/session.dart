@@ -436,7 +436,7 @@ class PackingSession extends ChangeNotifier {
     final sideways = rotation == 90 || rotation == 270;
     final width = sideways ? frame.height : frame.width;
     final height = sideways ? frame.width : frame.height;
-    final half = (width < height ? width : height) * clipZooms.first / 2;
+    final half = (width < height ? width : height) * clipCropFraction / 2;
     final region = (
       left: .5 - half / width,
       top: .5 - half / height,

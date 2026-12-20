@@ -79,10 +79,7 @@ class _PackageCameraState extends State<PackageCamera>
     super.dispose();
   }
 
-  Future<RotationFrame?> _encode(
-    CameraImage image,
-    CameraController camera,
-  ) async {
+  Future<Uint8List?> _encode(CameraImage image, CameraController camera) async {
     try {
       return await compute(rotationFrame, (
         cameraBuffer(image),
@@ -95,7 +92,7 @@ class _PackageCameraState extends State<PackageCamera>
   }
 
   Future<List<PackagePhoto>> _rotate(CameraController camera) async {
-    final frames = <Future<RotationFrame?>>[];
+    final frames = <Future<Uint8List?>>[];
     final sampler = RotationSampler();
     final clock = Stopwatch();
     bool active() => mounted && _camera.camera.value == camera;
@@ -115,14 +112,12 @@ class _PackageCameraState extends State<PackageCamera>
     if (!active()) return [];
     setState(() => _samples = null);
     await camera.stopImageStream();
-    final candidates = (await Future.wait(frames))
-        .whereType<RotationFrame>()
-        .toList();
-    final selected = suggestAngles(candidates);
     final photos = <PackagePhoto>[];
-    for (final i in selected) {
+    for (final frame in frames) {
+      final jpeg = await frame;
       if (!mounted) return [];
-      final file = await widget.stageFrame!(candidates[i].jpeg);
+      if (jpeg == null) continue;
+      final file = await widget.stageFrame!(jpeg);
       photos.add(await widget.register(file));
     }
     return photos;
@@ -178,7 +173,7 @@ class _PackageCameraState extends State<PackageCamera>
     if (_unavailable) return 'Choose a photo from your gallery.';
     return widget.stageFrame == null
         ? 'Center one label or lid. Keep size and flavor visible.'
-        : 'Center one package. Take a photo or rotate once for three views.';
+        : 'Center one package. Take a photo or turn it once for up to $rotationSamples photos.';
   }
 
   Widget _preview(CameraController? camera) {

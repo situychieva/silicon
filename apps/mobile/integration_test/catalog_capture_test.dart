@@ -10,6 +10,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:packcheck/app/app.dart';
 import 'package:packcheck/features/catalog/package_registration.dart';
+import 'package:packcheck/features/packing/application/providers.dart';
+import 'package:packcheck/features/packing/data/mobile_clip_encoder.dart';
 import 'package:packcheck/features/packing/data/packing_store.dart';
 import 'package:sqflite/sqflite.dart';
 
@@ -26,7 +28,7 @@ void main() {
   });
 
   testWidgets(
-    'rotation selects three views and canceled retake keeps all three',
+    'rotation saves all ten photos in capture order after a canceled retake',
     (tester) async {
       final root = await Directory.systemTemp.createTemp('capture_test');
       addTearDown(() => root.delete(recursive: true));
@@ -45,12 +47,13 @@ void main() {
         CameraPlatform.instance = previous;
         await camera.frames.close();
       });
+      final images = [
+        framedPackage(),
+        packagePhoto(blue: true),
+        packagePhoto(),
+      ];
       final inputs = [
-        for (final image in [
-          framedPackage(),
-          packagePhoto(blue: true),
-          packagePhoto(),
-        ])
+        for (final image in images)
           CameraImageData(
             format: const CameraImageFormat(ImageFormatGroup.bgra8888, raw: 0),
             width: image.width,
@@ -108,29 +111,53 @@ void main() {
       addTearDown(stream.cancel);
       await tester.tap(find.text('Rotate 5s'));
       await waitFor(find.textContaining('Turn slowly'));
-      await waitFor(find.byTooltip('View photo 3'));
+      await waitFor(find.byTooltip('View photo 10'));
       stream.cancel();
       expect(camera.frames.hasListener, isFalse);
       expect(camera.captures, 1);
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('product-name')), 'Sauce');
       await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tap(find.byTooltip('View photo 10'));
       await tap(find.text('Retake'));
       expect(find.text('Rotate 5s'), findsNothing);
       await tap(find.byType(CloseButton));
       await tap(find.text('Add to inventory'));
-      await waitFor(find.text('3 photos'));
+      await waitFor(find.text('10 photos'));
       await tap(find.text('Save'));
       await waitFor(find.text('Start packing'));
       final item = (await store.products()).single;
       expect(item.name, 'Sauce');
-      expect(item.photos, hasLength(3));
+      expect(item.photos, hasLength(10));
+      expect(item.photos.map((p) => p.original).toSet(), hasLength(10));
+      final crops = item.photos.map((p) => p.crop);
+      expect((await store.references()).single.crops, crops);
       final originals = [
         for (final photo in item.photos) await store.photo(photo.original),
       ];
-      expect(originals[0], isNot(equals(originals[1])));
-      expect(originals[0], isNot(equals(originals[2])));
-      expect(originals[1], isNot(equals(originals[2])));
+      // Repeated angles are retained, including the first one as the cover.
+      expect(originals.first, img.encodeJpg(images.first, quality: 92));
+      for (final image in images) {
+        expect(originals, contains(equals(img.encodeJpg(image, quality: 92))));
+      }
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(PackCheckApp)),
+        listen: false,
+      );
+      final index = container.read(mobileClipIndexProvider);
+      if (index != null) {
+        // Join the catalog save without scheduling any more photos.
+        await index.cachePhotos(store, const []);
+        final rows = await store.db.query('package_embeddings');
+        expect(rows.map((row) => row['crop']), unorderedEquals(crops));
+        for (final row in rows) {
+          expect(
+            row['vectors'],
+            hasLength(clipDimensions * Float32List.bytesPerElement),
+          );
+        }
+      }
     },
   );
 }
